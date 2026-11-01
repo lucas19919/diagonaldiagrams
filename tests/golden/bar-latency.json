@@ -1,0 +1,43 @@
+{
+ "argv": [
+  "bar",
+  "examples/bar_latency.csv",
+  "--cat",
+  "service",
+  "--val",
+  "p99_latency_ms"
+ ],
+ "exit": 0,
+ "html_sha256": "f4b4c2131939f77e6c7fb9a8b5e263c7264b0817ee852b5826e301475e5f25a5",
+ "receipt": {
+  "caption": "Categorical comparison.",
+  "cat": "service",
+  "cmd": "bar",
+  "corners": "editorial",
+  "csv": "bar_latency.csv",
+  "figure": "Fig. 1",
+  "grid": true,
+  "group": null,
+  "highlights": [],
+  "markers": true,
+  "orientation": "v",
+  "receipt": 2,
+  "sort": "none",
+  "source": "",
+  "subtitle": "",
+  "theme": "editorial",
+  "title": "Bar Chart",
+  "unit": "",
+  "val": "p99_latency_ms",
+  "xlabel": null,
+  "ylabel": null
+ },
+ "verdict": {
+  "bars": 5,
+  "layout": [
+   "x axis: Service",
+   "y axis: p99 Latency ms"
+  ],
+  "ok": true
+ }
+}

@@ -1,0 +1,53 @@
+{
+ "argv": [
+  "bar",
+  "examples/bar_latency.csv",
+  "--cat",
+  "service",
+  "--val",
+  "p99_latency_ms",
+  "--no-grid",
+  "--no-markers",
+  "--highlight",
+  "Payment Pipeline",
+  "--title",
+  "Latency",
+  "--subtitle",
+  "p99"
+ ],
+ "exit": 0,
+ "html_sha256": "255ceea561084c5fcf62d25d498f1bed28bc072a7acde2496fe914ed67a3b7c2",
+ "receipt": {
+  "caption": "Categorical comparison.",
+  "cat": "service",
+  "cmd": "bar",
+  "corners": "editorial",
+  "csv": "bar_latency.csv",
+  "figure": "Fig. 1",
+  "grid": false,
+  "group": null,
+  "highlights": [
+   "Payment Pipeline"
+  ],
+  "markers": false,
+  "orientation": "v",
+  "receipt": 2,
+  "sort": "none",
+  "source": "",
+  "subtitle": "p99",
+  "theme": "editorial",
+  "title": "Latency",
+  "unit": "",
+  "val": "p99_latency_ms",
+  "xlabel": null,
+  "ylabel": null
+ },
+ "verdict": {
+  "bars": 5,
+  "layout": [
+   "x axis: Service",
+   "y axis: p99 Latency ms"
+  ],
+  "ok": true
+ }
+}

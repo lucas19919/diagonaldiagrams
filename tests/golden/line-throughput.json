@@ -1,0 +1,45 @@
+{
+ "argv": [
+  "line",
+  "examples/line_throughput.csv",
+  "--x",
+  "timestamp",
+  "--y",
+  "rps",
+  "--group",
+  "service"
+ ],
+ "exit": 0,
+ "html_sha256": "a8d997e525680410cc16d7263faa86468f586009b8efae28df05b85f12fb62c4",
+ "receipt": {
+  "caption": "Trend over time or continuous variable.",
+  "cmd": "line",
+  "corners": "editorial",
+  "csv": "line_throughput.csv",
+  "figure": "Fig. 1",
+  "grid": true,
+  "group": "service",
+  "highlights": [],
+  "markers": true,
+  "receipt": 2,
+  "source": "",
+  "subtitle": "",
+  "theme": "editorial",
+  "title": "Line Trend",
+  "x": "timestamp",
+  "xlabel": null,
+  "xunit": "",
+  "y": "rps",
+  "ylabel": null,
+  "yunit": ""
+ },
+ "verdict": {
+  "layout": [
+   "x axis: Timestamp",
+   "y axis: rps",
+   "series: api-gateway 2,400, payment-svc 1,500"
+  ],
+  "ok": true,
+  "points": 14
+ }
+}

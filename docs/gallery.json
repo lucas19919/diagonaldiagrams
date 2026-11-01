@@ -1,0 +1,53 @@
+[
+ {
+  "file": "showcase/three-tier.svg",
+  "caption": "A layer stack in isometric 3D. The audit reads depth: what hides what.",
+  "source": "examples/iso_three_tier.json",
+  "tall": true
+ },
+ {
+  "file": "gallery/agent-platform.svg",
+  "caption": "An AI agent platform, with groups and icons.",
+  "source": "examples/agent_platform.json"
+ },
+ {
+  "file": "gallery/how-it-works.svg",
+  "caption": "How a diagram gets made. Loops are drawn up the outside.",
+  "source": "examples/how_it_works.mmd"
+ },
+ {
+  "file": "gallery/checkout.svg",
+  "caption": "Fourteen services, and every arrow gets its own path.",
+  "source": "examples/checkout_platform.json"
+ },
+ {
+  "file": "gallery/checkout-grouped.svg",
+  "caption": "The same system, grouped.",
+  "source": "examples/checkout_groups.json"
+ },
+ {
+  "file": "gallery/deploy.svg",
+  "caption": "A decision with a retry loop.",
+  "source": "examples/flow_decision.json"
+ },
+ {
+  "file": "gallery/sequence.svg",
+  "caption": "A checkout request, step by step.",
+  "source": "examples/checkout_sequence.mmd"
+ },
+ {
+  "file": "gallery/data-model.svg",
+  "caption": "A shop's data model.",
+  "source": "examples/shop_er.mmd"
+ },
+ {
+  "file": "gallery/icons.svg",
+  "caption": "Built-in icons for users, databases, queues and more.",
+  "source": "examples/icons.mmd"
+ },
+ {
+  "file": "gallery/signups.svg",
+  "caption": "Each line is named at its end, so there is no legend to look up.",
+  "source": "examples/signups.csv"
+ }
+]

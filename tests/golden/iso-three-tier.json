@@ -1,0 +1,28 @@
+{
+ "argv": [
+  "iso",
+  "examples/iso_three_tier.json"
+ ],
+ "exit": 0,
+ "html_sha256": "906b3dcf5b77c48fe558cc86106c6ae6053772116480e40470f1da08ce7efa22",
+ "receipt": {
+  "cmd": "iso",
+  "receipt": 2,
+  "spec": "iso_three_tier.json",
+  "theme": "editorial"
+ },
+ "verdict": {
+  "items": 9,
+  "layout": [
+   "layer 1 Edge: CDN | Load balancer | Firewall",
+   "layer 2 Application: Web app | API | Worker",
+   "layer 3 Data: Object store | Postgres | Queue",
+   "link Web app -> Object store",
+   "link API -> Postgres: SQL",
+   "link Worker -> Queue",
+   "link CDN -> Web app",
+   "link Load balancer -> API: HTTPS"
+  ],
+  "ok": true
+ }
+}

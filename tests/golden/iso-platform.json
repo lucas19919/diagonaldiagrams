@@ -1,0 +1,29 @@
+{
+ "argv": [
+  "iso",
+  "examples/iso_platform.json"
+ ],
+ "exit": 0,
+ "html_sha256": "b907ebc8295fa4f8bc20f3c26e761e3e25e7f5338e9fa78618c6604191059c4a",
+ "receipt": {
+  "cmd": "iso",
+  "receipt": 2,
+  "spec": "iso_platform.json",
+  "theme": "editorial"
+ },
+ "verdict": {
+  "items": 12,
+  "layout": [
+   "layer 1 Clients: Web chat | Mobile app | Email intake",
+   "layer 2 Agent runtime: Gateway | Agent loop | Memory",
+   "layer 3 Models and tools: Web search | Claude | Code runner",
+   "layer 4 Storage: Postgres | Vector index | Object store",
+   "link Code runner -> Object store",
+   "link Agent loop -> Claude: prompt",
+   "link Memory -> Code runner",
+   "link Web chat -> Gateway: HTTPS",
+   "link Mobile app -> Agent loop"
+  ],
+  "ok": true
+ }
+}
