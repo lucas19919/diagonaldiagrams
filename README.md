@@ -5,9 +5,9 @@
 
 diagonaldiagrams is a Python library and MCP server that lets an AI agent draw diagrams and charts as SVG, and check them for overlapping text, arrows through boxes and text that spills, before showing them.
 
-**[Site](https://lucas19919.github.io/diagonaldiagrams/)**: filmed examples, benchmarks and a gallery.
-
 ![An architecture diagram drawn by diagonaldiagrams, with one chat request traced through an AI agent platform](https://lucas19919.github.io/diagonaldiagrams/showcase/hero.gif)
+
+**[Site and gallery](https://lucas19919.github.io/diagonaldiagrams/)** · **[Install](#install)** · **[Benchmarks](https://github.com/lucas19919/diagonaldiagrams/tree/master/bench)**
 
 ## How it works
 
@@ -21,6 +21,13 @@ $ diagonaldiagrams mermaid flow.mmd -o flow.svg
 ```
 
 When `ok` is `false`, each error comes with a `fix`.
+
+## Gallery
+
+| ![Services as 3D blocks, taller and darker with more requests a second](https://lucas19919.github.io/diagonaldiagrams/gallery/load.svg) | ![Sales by region and quarter as 3D columns](https://lucas19919.github.io/diagonaldiagrams/gallery/sales.svg) |
+| --- | --- |
+| ![A line chart of monthly signups for three products](https://lucas19919.github.io/diagonaldiagrams/gallery/signups.svg) | ![A sequence diagram of one checkout request](https://lucas19919.github.io/diagonaldiagrams/gallery/sequence.svg) |
+| ![Four database tables and their relations](https://lucas19919.github.io/diagonaldiagrams/gallery/data-model.svg) | ![A mind map of a product launch](https://lucas19919.github.io/diagonaldiagrams/gallery/launch.svg) |
 
 ## Install
 
@@ -64,23 +71,42 @@ Claude Desktop can also open the `.mcpb` file from the [latest release](https://
 | `geo` | CSV or GeoJSON | Places on a built-in coastline |
 | `chart <kind>` | CSV or JSON | 42 more: pie, heatmap, sankey, gantt, 3D columns, Venn, mind map, math and others |
 
-- `describe <type>` prints the spec shape for any figure type.
-- `--view iso` draws any flow, architecture or Mermaid flowchart as 3D blocks.
-- `--theme` (editorial, ink, print, blueprint, sand, violet), `--accent "#7c3aed"` and `--palette` color any figure. `--style` takes a whole stylesheet for diagrams.
-- `--font` sets the font, `--fit slide|page|column` the size. Charts also take exact pixels (`--fit 900x500`) and `--text-scale 1.3`.
-- `--fit column` sizes a figure for a README or docs page. `slide` is the default, and `page` is for print.
-- `story` turns one figure into several views in one page, and `--gif` films it when ffmpeg is installed.
-- `apply` edits a spec with a JSON patch, and `export` writes PNG, PDF, draw.io or Excalidraw files.
+`diagonaldiagrams describe <type>` shows how to write any of them, with an example.
+
+### Make it yours
+
+| Option | What it does |
+| --- | --- |
+| `--theme` | `editorial`, `ink`, `print`, `blueprint`, `sand` or `violet` |
+| `--accent "#7c3aed"`, `--palette` | Your colors |
+| `--font` | A font name or file; the layout is measured with it |
+| `--fit` | `slide`, `page` or `column`. Charts also take pixels: `900x500` |
+| `--text-scale 1.3` | Larger text in a chart |
+| `--view iso` | A flow, an architecture or a Mermaid flowchart as 3D blocks |
+| `--style brand.json` | A whole stylesheet for diagrams: borders, gradients, shadows, rules |
+
+### After drawing
+
+- `export` writes PNG, PDF, draw.io or Excalidraw.
+- `apply` edits a spec with a small patch, so an agent need not write it again.
+- `story` turns one figure into an animated page, and `--gif` films it (needs ffmpeg).
 
 ## How it compares
 
-Measured on 2026-10-19 against [Mermaid CLI](https://github.com/mermaid-js/mermaid-cli) and [Pele](https://pele.run), on version 0.8.0, with the same four flowcharts of 5 to 40 steps.
+Version 0.8.0 against [Mermaid CLI](https://github.com/mermaid-js/mermaid-cli) and [Pele](https://pele.run), measured on 2026-10-19.
 
-- **Speed.** A 20-step flowchart takes 152 ms, about 15 times faster than Mermaid CLI (2,340 ms) and about 1.5 times slower than Pele (101 ms).
-- **Tokens.** An agent used 4.4k to 6.4k tokens per figure at every size. At 5 to 20 steps Pele and Mermaid CLI used fewer (1.3k to 4.0k). At 40 steps diagonaldiagrams used 6.4k, Pele 6.3k and Mermaid CLI 15.4k. Two runs a size, so a small sample.
-- **Quality.** Two Claude models judged blind pairs; no person has checked them yet. They found diagonaldiagrams clearer than Pele 85% of the time and than Mermaid CLI 97% of the time on slides. In a narrow column it won every flowchart, but lost most database diagrams (3 of 20 against Pele, 5 of 20 against Mermaid CLI) and architecture translated from Mermaid (0 of 8 against Pele).
+| | diagonaldiagrams | Pele | Mermaid CLI |
+| --- | ---: | ---: | ---: |
+| Time, 20-step flowchart | 152 ms | **101 ms** | 2,340 ms |
+| Agent's tokens, 20 steps | 5.1k | **1.3k** | 4.0k |
+| Agent's tokens, 40 steps | 6.4k | **6.3k** | 15.4k |
+| Ours judged clearer, on a slide | | 85% of pairs | 97% of pairs |
 
-The full tables, the method and the scripts to rerun them are in [`bench/`](https://github.com/lucas19919/diagonaldiagrams/tree/master/bench).
+- **Where it wins:** clear figures on slides, and a cost that stays about the same as they grow.
+- **Where it loses:** small flowcharts cost fewer tokens elsewhere. In a narrow column it lost most database diagrams and the architecture translated from Mermaid.
+- **How far to trust it:** two runs a size, and the judges were two Claude models, not people.
+
+Every table, the method and the scripts are in [`bench/`](https://github.com/lucas19919/diagonaldiagrams/tree/master/bench).
 
 ## Develop
 
