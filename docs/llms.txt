@@ -49,5 +49,5 @@ Titles state the finding. Blue is HTTP. Dashed is async. Coral marks at most two
 
 ## Read next
 
-- [README](https://github.com/lucas19919/diagonaldiagrams/blob/master/README.md): what it is, three filmed figures, and the Pele and Mermaid numbers.
+- [README](https://github.com/lucas19919/diagonaldiagrams/blob/master/README.md): what it is, a gallery, the options, and the Pele and Mermaid numbers.
 - [Architecture](https://github.com/lucas19919/diagonaldiagrams/blob/master/docs/ARCHITECTURE.md): where the code lives, for contributors.
