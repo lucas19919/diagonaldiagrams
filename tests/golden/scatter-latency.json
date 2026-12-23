@@ -12,14 +12,12 @@
   "machine"
  ],
  "exit": 0,
- "html_sha256": "e8f43cdb229fcc60888b6dea73324e12cabf03cb7caaaefdf4a81da45017851c",
+ "html_sha256": "b1b3b79b52d9ef8fab031aa0c3d764f12d0a946c01e71ee709ce226381d60b6e",
  "receipt": {
-  "caption": "Relationship between the two variables. Points show individual observations.",
   "cmd": "scatter",
   "corners": "editorial",
   "csv": "show_latency.csv",
   "facet": null,
-  "figure": "Fig. 1",
   "grid": true,
   "group": "machine",
   "highlights": [],
@@ -28,13 +26,13 @@
   "source": "",
   "subtitle": "",
   "theme": "editorial",
-  "title": "Scatter",
+  "title": "",
   "x": "context_k",
-  "xlabel": "context_k",
+  "xlabel": null,
   "xunit": "",
   "y": "p99_ms",
   "yerr": "p99_sd",
-  "ylabel": "p99_ms",
+  "ylabel": null,
   "yunit": ""
  },
  "verdict": {

@@ -11,20 +11,24 @@ Everything here is in the layered layout's top-to-bottom frame, before it is tur
 """
 import math
 
+from ..geom import tidy
 
-def _choose(heights, cuttable, width_of, target, most=8, across=None):
+
+def _choose(heights, cuttable, width_of, target, most=8, across=None, fits=None):
     """(cuts, aspect): the layer indices after which to cut, for the column count whose aspect ratio
     lands nearest the target. heights: per layer, the height it adds (its band and the gap above).
     across: per layer, how many arrows a cut after it would carry to the next column; within a quarter
     of a column's height of where the even cut would fall, the cut takes the layer with the fewest.
     A count whose tallest column is over half again its even share is passed over: where frames
-    leave few places to cut, more columns only add slivers beside one that stays tall."""
+    leave few places to cut, more columns only add slivers beside one that stays tall.
+    fits(cuts, column heights), when given, says whether a count's columns are short enough: the
+    fewest that are win, whatever the shape, and with none the shortest."""
     total = sum(heights)
     if total <= 0:
         return [], 0.0
     best = None
     tops = [sum(heights[:r + 1]) for r in range(len(heights))]  # how far down each layer ends
-    for k in range(1, min(most, len(heights)) + 1):
+    for k in range(1, (len(heights) if fits else min(most, len(heights))) + 1):
         cuts, acc, want = [], 0.0, total / k
         for r, h in enumerate(heights[:-1]):
             acc += h
@@ -40,6 +44,12 @@ def _choose(heights, cuttable, width_of, target, most=8, across=None):
             continue
         bounds = [-1] + cuts + [len(heights) - 1]
         hs = [sum(heights[bounds[i] + 1:bounds[i + 1] + 1]) for i in range(len(bounds) - 1)]
+        if fits:
+            if fits(cuts, hs):
+                return cuts, 0.0
+            if best is None or max(hs) < best[0]:
+                best = (max(hs), cuts, 0.0)
+            continue
         if max(hs) > 1.5 * want:
             continue
         ws = [width_of(bounds[i] + 1, bounds[i + 1]) for i in range(len(bounds) - 1)]
@@ -50,12 +60,14 @@ def _choose(heights, cuttable, width_of, target, most=8, across=None):
     return (best[1], best[2]) if best else ([], 0.0)
 
 
-def wrap(pos, rank, info, frames, span, routes, band_top, band_h, pads_below, heads_above, o, target, min_width=0.0):
+def wrap(pos, rank, info, frames, span, routes, band_top, band_h, pads_below, heads_above, o, target, min_width=0.0,
+         limit=None):
     """Wraps in place: pos {node: (x, y)}, frames {group: box}, routes (Route, points changed). Returns
     True when it wrapped. band_top/band_h: per layer; pads_below[r] and heads_above[r]: the frame
-    bands just below layer r and just above it."""
+    bands just below layer r and just above it. limit: the most a column may be tall (across: the
+    width the figure has), in place of the target."""
     nl = len(band_top)
-    if nl < o.get("wrap_layers", 12) or target is None:
+    if nl < o.get("wrap_layers", 12) and not limit:
         return False
     track, stub, side = o["track"], o["stub"], o["side_gap"]
     cuttable = {r for r in range(nl - 1) if not any(lo <= r < hi for lo, hi in span.values())}
@@ -84,13 +96,17 @@ def wrap(pos, rank, info, frames, span, routes, band_top, band_h, pads_below, he
     def width_of(lo, hi):
         a, b = x_extent(lo, hi)
         return b - a + 2 * side
-    natural = max(width_of(0, nl - 1), min_width) / (ends[-1] - start(0))
-    if natural >= target * 0.5:  # at most twice as tall as wanted: one column reads better
-        return False
+    tall = ends[-1] - start(0)
+    if tall <= limit if limit else max(width_of(0, nl - 1), min_width) / tall >= target * 0.5:
+        return False  # it fits, or is at most twice as tall as wanted: one column reads better
     across = [sum(1 for r in routes.values() if min(rank[r.nodes[0]], rank[r.nodes[1]]) <= q < max(rank[r.nodes[0]],
                                                                                                  rank[r.nodes[1]]))
               for q in range(nl)]
-    cuts, _ = _choose(heights, cuttable, width_of, target, across=across)
+
+    def fits(cuts, hs):  # with the corridors under and over each column
+        lanes = [0] + [across[c] * track + stub for c in cuts] + [0]
+        return all(h + a + b <= limit for h, a, b in zip(hs, lanes, lanes[1:]))
+    cuts, _ = _choose(heights, cuttable, width_of, target, across=across, fits=fits if limit else None)
     if not cuts:
         return False
     bounds = [-1] + cuts + [nl - 1]
@@ -180,7 +196,7 @@ def wrap(pos, rank, info, frames, span, routes, band_top, band_h, pads_below, he
                 way = [(xi, yb), (xc, yb), (xc, yt), (xo, yt)]
                 pts += way[::-1] if up else way
             pts += seg
-        routes[eid].points = _clean(pts)
+        routes[eid].points = tidy(pts)
     return True
 
 
@@ -199,6 +215,13 @@ def _split(points, cuts, chunks, gap_top, band_top, heads_above):
         return ("chunk", len(cuts))
     up = points[0][1] > points[-1][1]
     pts = points if not up else points[::-1]  # walk top to bottom
+    full = []  # a segment that passes a whole chunk is broken inside it, so each cut is met on its own
+    for p, q in zip(pts, pts[1:]):
+        full.append(p)
+        if abs(p[0] - q[0]) <= 0.5:
+            full += [(p[0], (entry_y[c - 1] + exit_y[c]) / 2.0) for c in range(1, len(cuts))
+                     if p[1] < entry_y[c - 1] and exit_y[c] < q[1]]
+    pts = full + [pts[-1]]
     parts, crosses = [{"chunk": region(pts[0][1])[1], "points": [pts[0]]}], []
     for p, q in zip(pts, pts[1:]):
         rp, rq = region(p[1]), region(q[1])
@@ -226,19 +249,3 @@ def _split(points, cuts, chunks, gap_top, band_top, heads_above):
         parts = [{"chunk": pt["chunk"], "points": pt["points"][::-1]} for pt in parts[::-1]]
         crosses = crosses[::-1]
     return {"parts": parts, "cuts": [(c, x_in, x_out, up) for c, x_in, x_out in crosses], "up": up}
-
-
-def _clean(pts):
-    out = []
-    for p in pts:
-        if out and abs(p[0] - out[-1][0]) < 0.01 and abs(p[1] - out[-1][1]) < 0.01:
-            continue
-        out.append(p)
-    k = 1
-    while k < len(out) - 1:
-        (x0, y0), (x1, y1), (x2, y2) = out[k - 1], out[k], out[k + 1]
-        if (abs(x0 - x1) < 0.01 and abs(x1 - x2) < 0.01) or (abs(y0 - y1) < 0.01 and abs(y1 - y2) < 0.01):
-            del out[k]
-        else:
-            k += 1
-    return out

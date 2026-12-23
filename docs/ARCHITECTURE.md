@@ -15,8 +15,7 @@ CSV                 cascade               labels               can't see
 Each stage takes the last one's output and returns its own. Nothing is drawn twice: the layout
 is correct by construction, and the audit is a safety net, not a repair loop.
 
-1. **Input.** `inputs/v1.py` reads the JSON specs, `mermaid.py` reads Mermaid flowchart,
-   sequenceDiagram and erDiagram, `plots.py` and `charts/` read CSV. Everything becomes a
+1. **Input.** `inputs/v1.py` reads the JSON specs, `mermaid.py` and `mermaid_more.py` read Mermaid, `plots.py` and `charts/` read CSV. Everything becomes a
    **scene** (`scene/`): figure, nodes, edges, groups, constraints, annotations. Ids come from
    content (`scene/ids.py`), so an element keeps its id across edits and renders.
 2. **Styles.** `style/` is a small CSS: tokens and themes (`tokens.py`, `themes/*.json`), values
@@ -24,9 +23,9 @@ is correct by construction, and the audit is a safety net, not a repair loop.
    data encodings (`encode.py`). `styler.py` computes each element's look once per render. The
    presets in `style/presets/` give flow, arch, seq and schema their default look.
 3. **Layout.** `layout/layered.py` is a Sugiyama layout, shared by flow, arch and schema
-   (schema runs it left to right):
+   (schema runs it left to right, and a flow or arch runs the way its `direction` says):
    - `rank.py`: break cycles, then layers by longest path, compacted by network simplex;
-   - `order.py`: barycenter sweeps and transposition, with groups kept whole;
+   - `order.py`: barycenter sweeps and transposition, with groups kept whole, a group inside another included;
    - `bk.py`: Brandes–Köpf coordinates, plus a straight main path (flow) and centered callers (arch);
    - `channels.py`: one track per sideways run of an arrow, so two arrows never share a line;
    - `wrap.py`: a tall figure folds into columns near the target aspect;
@@ -39,7 +38,8 @@ is correct by construction, and the audit is a safety net, not a repair loop.
    (`iso.py`) gives its faces 3D corners; the projection stage flattens them and paints them back to
    front, ordering whole solids by the axis that keeps them apart.
 6. **Audit.** `audit/` checks the finished drawing for what an agent can't see in its own
-   output: text on text, arrows through boxes, text that spills, low contrast, tiny text. It reads
+   output: text on text, arrows through boxes or at a slant, boxes hidden under boxes, text that spills,
+   low contrast, tiny text. It reads
    the display list in memory, or any SVG from disk (`audit/svg_import.py`). A 3D figure's faces
    carry their solid (`data-solid`, `data-box3`), so it also reads depth: text hidden behind a nearer
    face, text off the face it stands on, arrows behind or across solids, solids that run into each other.
@@ -66,9 +66,10 @@ is correct by construction, and the audit is a safety net, not a repair loop.
 | --- | --- |
 | `cli.py`, `api.py`, `mcp.py` | the command line, the Python API, the MCP server |
 | `diagrams.py` | flow, arch, seq and schema over the layout kernels |
+| `blocks.py` | the isometric view of a flow or arch: the same layout, drawn as blocks on a floor |
 | `iso.py` | the 3D toolkit (an isometric projection that orders whole solids) and the `iso` layer stack |
 | `plots.py`, `charts/`, `geo.py` | bar, line, scatter, the `chart <kind>` figures, maps |
-| `scene/`, `inputs/`, `mermaid.py` | the scene model and the formats that compile to it |
+| `scene/`, `inputs/`, `mermaid.py`, `mermaid_more.py` | the scene model and the formats that compile to it |
 | `style/`, `text/`, `deco.py` | styles, text layout and fonts, borders and decorations |
 | `layout/`, `route/` | where things go, and where labels go |
 | `paint.py`, `_draw.py`, `displaylist.py` | painting and the display list |

@@ -79,17 +79,6 @@ CASES = {
                               {"id": "f", "name": "Merge and deploy", "lane": "ci"}],
                     "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "c", "to": "d"},
                               {"from": "d", "to": "c"}, {"from": "c", "to": "e"}, {"from": "e", "to": "f"}]},
-    "state-order": {"title": "Order lifecycle",
-                    "nodes": [{"id": "new", "name": "New"}, {"id": "paid", "name": "Payment authorized"},
-                              {"id": "pick", "name": "Picking in warehouse"}, {"id": "ship", "name": "Shipped"},
-                              {"id": "del", "name": "Delivered"}, {"id": "ret", "name": "Returned to sender"}],
-                    "edges": [{"from": "new", "to": "paid", "label": "pay"},
-                              {"from": "paid", "to": "pick", "label": "reserve stock"},
-                              {"from": "pick", "to": "ship", "label": "hand to carrier"},
-                              {"from": "ship", "to": "del", "label": "scan"},
-                              {"from": "ship", "to": "ret", "label": "refused"},
-                              {"from": "ret", "to": "pick", "label": "restock"},
-                              {"from": "paid", "to": "new", "label": "declined"}]},
 }
 
 
@@ -131,6 +120,12 @@ def main():
     add("iso-three-tier", ["iso", ex("iso_three_tier.json")], ["example", "iso"])
     add("iso-rows", ["iso", ex("iso_rows.json")], ["example", "iso"])
     add("iso-rows-column", ["iso", ex("iso_rows.json"), "--fit", "column"], ["example", "iso", "flag"])
+    for name, argv in [("iso-view-checkout", ["arch", ex("checkout_groups.json"), "--view", "iso"]),
+                       ("iso-view-deploy", ["flow", ex("flow_decision.json"), "--view", "iso", "--theme", "blueprint"]),
+                       ("iso-view-load", ["arch", ex("load.json")]),
+                       ("mmd-order-states", ["mermaid", ex("order_states.mmd"), "--theme", "sand"]),
+                       ("mmd-launch", ["mermaid", ex("launch.mmd"), "--theme", "violet", "--palette", "vivid"])]:
+        add(name, argv, ["example", *(["mindmap"] if name == "mmd-launch" else [])])
     # examples/: data
     add("bar-latency", ["bar", ex("bar_latency.csv"), "--cat", "service", "--val", "p99_latency_ms"], ["example"])
     add("bar-latency-styled", ["bar", ex("bar_latency.csv"), "--cat", "service", "--val", "p99_latency_ms",
@@ -157,7 +152,7 @@ def main():
                          "--title", "Atlas more than doubled while Beacon declined",
                          "--subtitle", "Monthly signups per product, January to June 2026",
                          "--xlabel", "Month", "--ylabel", "Signups per month"], ["site"])
-    add("site-bench-tools", ["line", "docs/data/bench_tools.csv", "--x", "steps", "--y", "tokens", "--group", "tool",
+    add("site-bench-tools", ["line", "docs/data/bench_tools_0.8.csv", "--x", "steps", "--y", "tokens", "--group", "tool",
                              "--highlight", "diagonaldiagrams", "--title", "Tokens per flowchart",
                              "--xlabel", "Steps in the flowchart", "--ylabel", "Tokens used (average of 2 runs)"],
         ["site"])
@@ -172,10 +167,6 @@ def main():
         write(os.path.join(INPUTS, "charts", kind + ".json"), json.dumps(spec, indent=1) + "\n")
         add(f"chart-{kind}", ["chart", kind, rel("tests", "golden", "inputs", "charts", kind + ".json"), "--title", kind],
             ["chart"])
-    for kind, f in [("container", "arch.json"), ("component", "arch.json"), ("process", "seq_checkout.json"),
-                    ("flowsheet", "flow_decision.json"), ("decision", "flow_decision.json"), ("point", "geo_cities.csv")]:
-        add(f"alias-{kind}", ["chart", kind, ex(f)], ["chart", "alias"])
-
     # generated flows, the README benchmark sizes
     for n in (5, 11, 20, 40):
         path = rel("tests", "golden", "inputs", "flows", f"flow-{n:02d}.json")
@@ -184,10 +175,9 @@ def main():
 
     # known bad
     for name, spec in CASES.items():
-        kind = "swim" if "lanes" in spec else "state"
         path = rel("tests", "golden", "inputs", "cases", name + ".json")
         write(os.path.join(REPO, path), json.dumps(spec, indent=1) + "\n")
-        add(f"case-{name}", ["chart", kind, path], ["case"])
+        add(f"case-{name}", ["chart", "swim", path], ["case"])
     add("case-bad-flow", ["flow", ex("bad.json")], ["case", "invalid"])
     add("case-bad-seq", ["seq", ex("bad_seq.json")], ["case", "invalid"])
 

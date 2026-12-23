@@ -165,10 +165,6 @@ def record(res, outdir):
     return rec, (norm(res["svg"]) if res["svg"] is not None else None)
 
 
-def golden_paths(name):
-    return os.path.join(GOLDEN, name + ".svg"), os.path.join(GOLDEN, name + ".json")
-
-
 def dump(rec, svg, name, folder):
     svg_p, json_p = os.path.join(folder, name + ".svg"), os.path.join(folder, name + ".json")
     if svg is not None:
@@ -190,7 +186,7 @@ def _read(path):
 def compare(rec, svg, name, folder=GOLDEN, semantic=False):
     """Differences between a fresh render and the stored one, as short readable lines.
 
-    semantic: an SVG whose text changed but which draws the same thing (diagonaldiagrams.svgdiff:
+    semantic: an SVG whose text changed but which draws the same thing (scripts/svgdiff.py:
     same elements, attributes and text, numbers within 0.05) passes, and so does the HTML hash
     that changes with it. Everything else in the record must still match exactly."""
     svg_p, json_p = os.path.join(folder, name + ".svg"), os.path.join(folder, name + ".json")
@@ -201,7 +197,7 @@ def compare(rec, svg, name, folder=GOLDEN, semantic=False):
     old_svg = _read(svg_p)
     same_drawing = False
     if semantic and old_svg is not None and svg is not None and old_svg != svg:
-        from diagonaldiagrams.svgdiff import compare as drawing_diff
+        from svgdiff import compare as drawing_diff
         diffs = drawing_diff(old_svg, svg, tol=0.051)  # the old writer rounded some numbers to 0.1
         if diffs:
             return ["draws something else:\n      " + "\n      ".join(diffs)]

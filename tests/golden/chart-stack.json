@@ -7,7 +7,7 @@
   "stack"
  ],
  "exit": 0,
- "html_sha256": "2c9f8757c42ceef9dedf92c0ef99374b84f337ed1bfe46ee41f81157492ba09b",
+ "html_sha256": "868106a0313b9abfbb7c24edca129cc120c100bab0c15dfc37531b69fdabfc06",
  "receipt": {
   "a": null,
   "b": null,
@@ -34,7 +34,7 @@
   "y": null
  },
  "verdict": {
-  "items": 2,
+  "items": 4,
   "ok": true
  }
 }

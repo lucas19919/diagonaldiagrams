@@ -7,7 +7,7 @@
   "tree"
  ],
  "exit": 0,
- "html_sha256": "4ebde0ad73025145e4c9601472e1fb753fc9aec85151a6006013625abaa9becf",
+ "html_sha256": "56baf4747f847e2dd8ba050c1e455e55f98c0cfbcdbb1c06c75e56555a09640a",
  "receipt": {
   "a": null,
   "b": null,
@@ -35,6 +35,11 @@
  },
  "verdict": {
   "items": 4,
+  "layout": [
+   "row 1: A",
+   "row 2: B | C",
+   "row 3: D"
+  ],
   "ok": true
  }
 }

@@ -4,13 +4,17 @@ Each check reads the display list and appends issues ({code, msg, fix, at}). CHE
 and that order is the order issues are reported in.
 """
 import math
+from bisect import bisect_left, bisect_right
 from types import SimpleNamespace
 
-from ..geom import center, inside, length_inside, near_pairs, overlap
+from ..geom import center, corners, depth_in_convex, inside, length_in_convex, length_inside, near_pairs, overlap
 from ..registry import Registry
 
 CHECKS = Registry("check")  # name -> function(view, issues), with the codes it reports; run in order
-WARNINGS = {"newline", "min-size", "colors", "truncated", "font-fallback", "shaping"}  # codes that warn; others are errors
+WARNINGS = {"newline", "min-size", "colors", "truncated", "font-fallback", "shaping", "crossings", "label-near",
+            "partial"}  # codes that warn; others are errors
+LAYERED = ("flow diagram", "architecture diagram", "database schema")  # arrows there run at right angles only
+MOST_TEXTS, MOST_SHAPES = 1500, 20000  # past these nobody reads the figure, and the checks would take too long
 
 
 def check(name, *codes):
@@ -18,10 +22,9 @@ def check(name, *codes):
 
 
 def arrow_runs(arrows):
-    """Axis-aligned arrow runs longer than 12 px: (arrow index, "h"|"v", line, low, high).
-    Only the first 300 arrows: past that the pairwise checks would take too long."""
+    """Axis-aligned arrow runs longer than 12 px: (arrow index, "h"|"v", line, low, high)."""
     runs = []
-    for k, ar in enumerate(arrows[:300]):
+    for k, ar in enumerate(arrows):
         p = ar.pts
         for a, b in zip(p, p[1:]):
             if a is None or b is None:
@@ -50,10 +53,19 @@ def text_collide(v, issues):
     for i, j in v.near(v.tb):
         a, b = v.texts[i], v.texts[j]
         if a.text == b.text and abs(a.box[0] - b.box[0]) < 1 and abs(a.box[1] - b.box[1]) < 1:
-            continue  # a halo drawn under its own label
+            if not any(s.box[0] <= a.box[0] and a.box[2] <= s.box[2] and s.box[1] <= a.box[1] and a.box[3] <= s.box[3]
+                       for s in v.painted_between(a, b)):
+                continue  # a halo drawn under its own label
+            issues.append({"code": "collide", "msg": f"two boxes labelled '{a.text[:24]}' are stacked, so only one shows",
+                           "fix": "move one, or drop it if it is the same thing", "at": center(a.box)})
+            continue
         iw, ih = overlap(a.box, b.box)
         short = min(a.box[2] - a.box[0], b.box[2] - b.box[0])
-        if iw > max(3.0, 0.15 * short) and ih > 0.4 * min(a.size, b.size):
+        if a.turned or b.turned:  # text at an angle: its own outline, not the box around it
+            hit = iw and ih and depth_in_convex(a.turned or corners(a.box), b.turned or corners(b.box)) > 0.4 * min(a.size, b.size)
+        else:
+            hit = iw > max(3.0, 0.15 * short) and ih > 0.4 * min(a.size, b.size)
+        if hit:
             issues.append({"code": "collide", "msg": f"labels collide: '{a.text[:24]}' and '{b.text[:24]}'",
                            "fix": "shorten one, or move it (rank, lane, --note-at)", "at": center(a.box)})
 
@@ -68,9 +80,92 @@ def shape_overlap(v, issues):
                            "fix": "give them different rank or lane, or fewer items per row", "at": center(a)})
 
 
+@check("nodes on nodes", "overlap")
+def node_cover(v, issues):
+    for i, j in v.near([n.box for n in v.named]):
+        a, b = v.named[i], v.named[j]
+        if a.node != b.node and (inside(a.box, b.box) or inside(b.box, a.box)):
+            big, small = (a, b) if inside(a.box, b.box) else (b, a)
+            issues.append({"code": "overlap", "msg": f"node '{big.node}' covers node '{small.node}'",
+                           "fix": "give one of them another rank, lane or place", "at": center(small.box)})
+
+
+@check("arrows at right angles", "slant")
+def slanted(v, issues):
+    if v.kind not in LAYERED:
+        return
+    for ar in v.arrows:
+        for p, q in zip(ar.pts, ar.pts[1:]):  # a rounded corner is many steps of a pixel or two
+            if p and q and min(abs(p[0] - q[0]), abs(p[1] - q[1])) > 1 and math.hypot(p[0] - q[0], p[1] - q[1]) > 8:
+                issues.append({"code": "slant", "msg": f"{_name(ar)} runs slantwise at {center(p + q)}, where arrows turn at right angles",
+                               "fix": "a layout bug, please report it; another row or lane for one of its nodes avoids it", "at": center(p + q)})
+                break
+
+
+def _name(ar):
+    return f"the arrow {ar.attach['from']['node']} -> {ar.attach['to']['node']}" if ar.attach else "an arrow"
+
+
+def crossings(runs):
+    """How many times two arrows cross: a sideways run of one over an up-and-down run of another."""
+    vs = sorted((r[2], r[3], r[4], r[0]) for r in runs if r[1] == "v")
+    xs = [r[0] for r in vs]
+    return sum(1 for k, d, y, x0, x1 in runs if d == "h"
+               for _, y0, y1, other in vs[bisect_right(xs, x0 + 1):bisect_left(xs, x1 - 1)]
+               if other != k and y0 + 1 < y < y1 - 1)
+
+
+@check("arrows crossing", "crossings")
+def tangled(v, issues):
+    # A few crossings are normal; a figure is hard to follow when there are a dozen, and at least one
+    # for every two arrows.
+    n = crossings(v.runs) if v.kind in LAYERED else 0
+    if n >= 12 and 2 * n >= len(v.arrows):
+        issues.append({"code": "crossings", "msg": f"{len(v.arrows)} arrows cross {n} times, which is hard to follow",
+                       "fix": "split it into an overview and details, group nodes that share arrows, or drop arrows the layout already shows",
+                       "at": [0, 0]})
+
+
+def _apart(b, p, q):
+    """How far the upright or level segment p-q runs from box b: 0 inside it."""
+    return max(b[0] - max(p[0], q[0]), min(p[0], q[0]) - b[2], b[1] - max(p[1], q[1]), min(p[1], q[1]) - b[3], 0.0)
+
+
+@check("labels by their arrows", "label-near")
+def label_near(v, issues):
+    if v.kind not in LAYERED:
+        return
+    owners, found = {}, []
+    for k, ar in enumerate(v.arrows):
+        if ar.label:
+            owners.setdefault(ar.label.casefold(), set()).add(k)
+    texts = [t for t in v.texts if t.text.casefold() in owners]
+    segs = [(k, p, q) for k, ar in enumerate(v.arrows) for p, q in zip(ar.pts, ar.pts[1:]) if p and q]
+    away = [{} for _ in texts]  # per text: arrow -> how far it runs from the text's pill, for those within 12 px
+    for i, j in v.near([(t.box[0] - 16, t.box[1] - 12, t.box[2] + 16, t.box[3] + 12) for t in texts],
+                       [(min(p[0], q[0]), min(p[1], q[1]), max(p[0], q[0]), max(p[1], q[1])) for _, p, q in segs]):
+        b, (k, p, q) = texts[i].box, segs[j]
+        d = _apart((b[0] - 4, b[1], b[2] + 4, b[3]), p, q)
+        if d <= 12 and d < away[i].get(k, 99):
+            away[i][k] = d
+    for t, dist in zip(texts, away):
+        mine = owners[t.text.casefold()]
+        own = min((d for k, d in dist.items() if k in mine), default=None)
+        if own is None:
+            continue  # the same words elsewhere: a box's name, not the arrow's label
+        near = min((k for k, d in dist.items() if k not in mine and d < own - 1), default=None)
+        if near is not None:
+            found.append((f"'{t.text[:24]}' on {_name(v.arrows[near])}", center(t.box)))
+    if found:
+        more = f" and {len(found) - 3} more" if len(found) > 3 else ""
+        issues.append({"code": "label-near", "msg": f"{len(found)} label{'s sit' if len(found) > 1 else ' sits'} nearer another arrow than "
+                                                    "its own: " + ", ".join(w for w, _ in found[:3]) + more,
+                       "fix": "shorten it, or move one of its nodes to another lane or rank", "at": found[0][1]})
+
+
 def _crosses(spans, b):
-    """geom.path_crosses(segments, b) for segments given with their bounding boxes, (p, q, x0, y0,
-    x1, y1): one lying wholly apart from b runs exactly 0 px inside it, so it is not measured."""
+    """Does a path run more than 2 px inside box b in all? A curve is many short segments, so their
+    lengths are summed. spans: its segments with their bounding boxes, (p, q, x0, y0, x1, y1)."""
     total = 0.0
     for p, q, x0, y0, x1, y1 in spans:
         if x1 < b[0] or x0 > b[2] or y1 < b[1] or y0 > b[3]:
@@ -152,6 +247,8 @@ def arrow_paths(v, issues):
                 continue  # the label is painted over the arrow, on purpose, or is nowhere near it
             h = b[3] - b[1]
             core = (b[0] + 1, b[1] + 0.2 * h, b[2] - 1, b[3] - 0.2 * h)
+            if t.turned and sum(length_in_convex(p, q, t.turned) for p, q in segs) <= t.size / 2:
+                continue  # past a corner of the box around text at an angle
             if core[2] > core[0] and _crosses(spans, core):
                 issues.append({"code": "strike", "msg": f"an arrow is drawn across the label '{t.text[:24]}'",
                                "fix": "move the node or the label off the arrow's path", "at": center(b)})
@@ -355,7 +452,7 @@ def shaping(v, issues):
                 seen.add(script)
                 issues.append({"code": "shaping",
                                "msg": f"{script} text needs shaping, which this engine doesn't do, so its widths are estimates",
-                               "fix": "check that the labels fit; a HarfBuzz shaper can be added as a toolkit (P13)",
+                               "fix": "check that the labels fit; a HarfBuzz shaper can be added as a toolkit",
                                "at": [round(t.box[0]), round(t.box[1])]})
 
 
@@ -432,7 +529,7 @@ def depth(v, issues):
     faces = v.faces
     if not faces:
         return
-    from ..geom import in_convex, length_in_convex
+    from ..geom import depth_in_convex, in_convex, length_in_convex
     at = {id(it): k for k, it in enumerate(v.items)}
     last, tops = {}, {}  # solid -> where its last face is painted; solid -> its box, from its top face
     for f in faces:
@@ -440,13 +537,16 @@ def depth(v, issues):
         if f.box3:
             tops[f.solid] = f.box3
     top_face = {f.solid: f for f in faces if f.box3}
+    ground = _holders(tops)
+    walls = [f for f in faces if f.solid in tops and f.solid not in ground]
     for ar in v.arrows:
         if ar.solid:
             last[ar.solid] = at[id(ar)]
     for t in v.texts:
         mine = last.get(t.on, at[id(t)]) if t.on else at[id(t)]
         c = center(t.box)
-        cover = next((f for f in faces if f.solid != t.on and at[id(f)] > mine and in_convex(c, f.pts)), None)
+        cover = next((f for f in faces if f.box[0] <= c[0] <= f.box[2] and f.box[1] <= c[1] <= f.box[3] and f.solid != t.on
+                      and at[id(f)] > mine and in_convex(c, f.pts)), None)
         if cover is not None:
             issues.append({"code": "hidden", "msg": f"'{t.text[:24]}' is hidden behind '{cover.solid}'",
                            "fix": ("stand the linked items in one column (col), so the link and its label drop straight down"
@@ -455,31 +555,42 @@ def depth(v, issues):
                            "at": c})
             continue
         top = top_face.get(t.on)
+        if t.on is None:  # a label or a plate's name: it stands beside the blocks, not on one
+            x0, y0, x1, y1 = t.box
+            under = next((f for f in walls if x0 < f.box[2] and x1 > f.box[0] and y0 < f.box[3] and y1 > f.box[1]
+                          and depth_in_convex([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], f.pts) > 2), None)
+            if under is not None:
+                issues.append({"code": "overlap", "msg": f"'{t.text[:24]}' lies over '{under.solid}'",
+                               "fix": "a shorter label, or fewer boxes", "at": c})
         if top is not None:
             x0, y0, x1, y1 = t.box
             if not all(in_convex(p, top.pts, tol=1) for p in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
                 issues.append({"code": "spill", "msg": f"label '{t.text[:30]}' runs off the top of '{t.on}'",
                                "fix": "2-4 words for a name; put detail in sub", "at": c})
-    ground = _holders(tops)
     for ar in v.arrows:
         segs = [(ar.pts[k], ar.pts[k + 1]) for k in range(len(ar.pts) - 1)
                 if ar.pts[k] is not None and ar.pts[k + 1] is not None]
         if not segs:
             continue
         mine = at[id(ar)]
-        touch = {f.solid for f in faces if any(in_convex(e, f.pts, tol=3) for e in ar.ends)}
+        xs, ys = [p[0] for s in segs for p in s], [p[1] for s in segs for p in s]
+        x0, y0, x1, y1 = min(xs) - 3, min(ys) - 3, max(xs) + 3, max(ys) + 3
+        near = [f for f in faces if f.box[0] < x1 and f.box[2] > x0 and f.box[1] < y1 and f.box[3] > y0]
+        touch = {f.solid for f in near if any(in_convex(e, f.pts, tol=3) for e in ar.ends)}
         behind, over = {}, {}
-        for f in faces:
+        for f in near:
             if f.solid == ar.solid:
                 continue
-            run = sum(length_in_convex(p, q, f.pts) for p, q in segs)
+            a0, b0, a1, b1 = f.box
+            run = sum(length_in_convex(p, q, f.pts) for p, q in segs if min(p[0], q[0]) < a1 and max(p[0], q[0]) > a0
+                      and min(p[1], q[1]) < b1 and max(p[1], q[1]) > b0)
             if run <= 0:
                 continue
             if at[id(f)] > mine:
                 behind[f.solid] = behind.get(f.solid, 0) + run
             elif f.solid not in touch and f.solid not in ground:
                 over[f.solid] = over.get(f.solid, 0) + run
-        name = f"the arrow {ar.attach['from']['node']} -> {ar.attach['to']['node']}" if ar.attach else "an arrow"
+        name = _name(ar)
         for s, run in behind.items():
             if run > 4:
                 issues.append({"code": "hidden", "msg": f"{name} runs behind '{s}' for {run:.0f} px",
@@ -497,32 +608,32 @@ def depth(v, issues):
                                "fix": "give them different columns or layers", "at": [0, 0]})
 
 
-def run_checks(dl, stats=None):
-    """Every check over a display list, as issues without duplicates. stats, if given, gets
-    the arrows' crossings and total run length (the layout repair loops' cost)."""
-    texts = dl.texts
-    if len(texts) > 1500:
-        # Past this nobody reads the labels, and pairwise checks would take minutes.
-        return [{"code": "dense", "msg": f"{len(texts)} labels on one figure",
+def run_checks(dl):
+    """Every check over a display list, as issues without duplicates."""
+    texts, shapes, arrows = dl.texts, dl.shapes, dl.arrows
+    if len(texts) > MOST_TEXTS:
+        return [{"code": "dense", "msg": f"{len(texts)} labels on one figure: too many to read, and too many to check, so "
+                                         "collisions were not looked for",
                  "fix": "aggregate to top-N + Other, facet, or pass --no-audit", "at": [0, 0]}]
-    shapes = dl.shapes
-    if len(shapes) > 4000:
+    issues = []
+    if len(shapes) > MOST_SHAPES:
+        issues.append({"code": "partial", "msg": f"{len(shapes)} shapes on one figure, so boxes and the labels in them were not checked",
+                       "fix": "aggregate, or look at the figure", "at": [0, 0]})
         shapes = []
-    arrows = dl.arrows
+    at = {id(it): k for k, it in enumerate(dl.items)}
+
+    def painted_between(a, b):
+        """The solid shapes painted after one of two items and before the other."""
+        lo, hi = sorted((at[id(a)], at[id(b)]))
+        return [s for s in dl.items[lo + 1:hi] if s.kind == "shape" and s.box and s.group is None and s.fill
+                and str(s.fill[0]).strip().lower() not in ("none", "transparent") and s.fill[1] > 0.5]
     v = SimpleNamespace(W=dl.width, H=dl.height, texts=texts, shapes=shapes, arrows=arrows, items=dl.items, faces=dl.faces,
-                        every=dl.legibility == "all",
+                        kind=dl.kind, every=dl.legibility == "all", painted_between=painted_between,
                         frames=dl.frames, named=dl.named, diamonds=dl.diamonds, ellipses=dl.ellipses,
                         tb=[t.box for t in texts], sb=[s.box for s in shapes], runs=arrow_runs(arrows),
                         near=lambda xs, ys=None: near_pairs(xs, ys, dl.width, dl.height))
-    issues = []
     for _, fn, _ in CHECKS.items():
         fn(v, issues)
-    if stats is not None:
-        hs = [r for r in v.runs if r[1] == "h"]
-        vs = [r for r in v.runs if r[1] == "v"]
-        stats["crossings"] = sum(1 for kh, _, y, x0, x1 in hs for kv, _, x, y0, y1 in vs
-                                 if kh != kv and x0 + 1 < x < x1 - 1 and y0 + 1 < y < y1 - 1)
-        stats["wire"] = sum(r[4] - r[3] for r in v.runs)
     out, seen = [], set()
     for it in issues:
         k = (it["code"], it["msg"])

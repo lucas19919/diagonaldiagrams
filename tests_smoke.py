@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""Active smoke suite for the graph engine. Pure stdlib.
-Run:  py tests_smoke.py   (exit 0 = all green, exit 1 = failures listed)
-Renders into the system temp dir; the workspace is never polluted.
+"""The command line's contract, checked by running it: every command, flag and answer an agent relies on.
+
+    py -3 tests_smoke.py [SECTION ...]      exit 0 = all green, 1 = the failures are listed
+
+The sections at the bottom of the file are independent, and run side by side: DD_JOBS at once, or as
+many as the machine has cores, 8 at most. Everything is drawn in a temporary folder.
 """
 import json
 import os
@@ -9,6 +12,9 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import threading
+import traceback
+from concurrent.futures import ThreadPoolExecutor, as_completed
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 GRAPH = os.path.join(HERE, "graph.py")
@@ -22,37 +28,53 @@ elif ENTRY == "installed":
     ENGINE = [shutil.which("diagonaldiagrams") or sys.exit("DD_ENTRY=installed, but no diagonaldiagrams on PATH")]
 else:
     ENGINE = [sys.executable, GRAPH]
-WORK = os.path.join(tempfile.gettempdir(), "graph_smoke")
+os.environ.pop("PYTHONDONTWRITEBYTECODE", None)  # hundreds of starts: compile the engine once, not each time
+WORK = ""  # main() sets it: a temporary folder, shared by the sections, which name their files apart
 PASS, FAIL = [], []
+_SECTION = threading.local()  # .lines: what the section running on this thread has to print
 
 
-def run(*cmd, expect=0):
-    p = subprocess.run([*ENGINE, *cmd], capture_output=True, text=True, cwd=HERE)
+def say(line):
+    _SECTION.lines.append(line)
+
+
+def run(*cmd):
+    p = subprocess.run([*ENGINE, *cmd], capture_output=True, text=True, encoding="utf-8", cwd=HERE)
     return p.returncode, (p.stdout or "") + (p.stderr or "")
 
 
 def check(name, cond, detail=""):
     (PASS if cond else FAIL).append(name)
-    print(f"  [{'ok' if cond else 'FAIL'}] {name}" + (f" — {detail}" if detail and not cond else ""))
+    say(f"  [{'ok' if cond else 'FAIL'}] {name}" + (f": {detail}" if detail and not cond else ""))
 
 
 def mcp(messages):
-    p = subprocess.run([*ENGINE, "mcp"], input="\n".join(messages),
-                       capture_output=True, text=True, cwd=HERE)
-    return [json.loads(l) for l in p.stdout.splitlines() if l.strip()]
+    p = subprocess.run([*ENGINE, "mcp"], input="\n".join(messages), capture_output=True, text=True, encoding="utf-8", cwd=HERE)
+    return [json.loads(line) for line in p.stdout.splitlines() if line.strip()]
 
 
-def main():
-    os.makedirs(WORK, exist_ok=True)
-    print(f"engine: {' '.join(ENGINE)} (DD_ENTRY={ENTRY})")
-    print("== cli ==")
+def section(check_all):
+    """Run one section; returns its lines. A crash in it is a failure of that section, not of the suite."""
+    _SECTION.lines = [f"== {check_all.__name__.removesuffix('_checks')}"]
+    try:
+        check_all()
+    except Exception:  # noqa: BLE001
+        check(f"{check_all.__name__} ran to its end", False, traceback.format_exc())
+    return _SECTION.lines
+
+
+def cli_checks():
     rc, _ = run("--help")
     check("help exits 0", rc == 0)
+    rc, out = run("sync")
+    v = json.loads(out)
+    check("a removed command is one line of JSON and exit code 2", rc == 2 and v["ok"] is False and v["errors"][0]["fix"], out[:300])
     for t in ("scatter", "flow", "arch", "seq", "schema", "iso", "bar", "line", "geo", "export"):
         rc, _ = run("describe", t)
         check(f"describe {t}", rc == 0)
 
-    print("== validate ==")
+
+def validate_checks():
     rc, _ = run("validate", "examples/flow_decision.json")
     check("validate good flow", rc == 0)
     rc, _ = run("validate", "examples/bad.json")
@@ -70,7 +92,9 @@ def main():
     rc, out = run("infer", "examples/scatter_groups.csv")
     check("infer proposes spec", rc == 0 and '"group": "tissue"' in out, out[:120])
 
-    print("== render + audit ==")
+
+def render_checks():
+    """Each diagram and data figure draws and passes the audit; then what those pictures hold, and their exports."""
     jobs = [
         ("scatter", ["examples/scatter_groups.csv", "--x", "dose", "--y", "expr", "--yerr", "expr_err",
                      "--group", "tissue", "--facet", "cohort", "--xlabel", "Dose", "--xunit", "mg",
@@ -81,7 +105,7 @@ def main():
         ("schema", ["examples/schema_ecommerce.json", "-o", f"{WORK}/d.html"]),
         ("iso", ["examples/iso_platform.json", "-o", f"{WORK}/i.html"]),
         ("bar", ["examples/bar_latency.csv", "--cat", "service", "--val", "p99_latency_ms",
-                 "--unit", "ms", "--sort", "desc", "-o", f"{WORK}/b.html"]),
+                 "--unit", "ms", "--sort", "desc", "--title", "Slowest first", "-o", f"{WORK}/b.html"]),
         ("line", ["examples/line_throughput.csv", "--x", "timestamp", "--y", "rps",
                   "--group", "service", "-o", f"{WORK}/l.html"]),
     ]
@@ -94,11 +118,8 @@ def main():
             rc2, out2 = run("audit", base + ".svg")
             check(f"audit {cmd} clean", rc2 == 0, out2[:200])
 
-    print("== geometry ==")
     import re as _re
     import xml.etree.ElementTree as _ET
-    def _els(root, name):
-        return [el for el in root.iter() if el.tag.split("}")[-1] == name]
     bar_svg = open(f"{WORK}/b.svg", encoding="utf-8").read()
     broot = _ET.fromstring(bar_svg)
     # the plot's top is its highest rule: the gridline at the top tick (there is no vertical spine)
@@ -165,7 +186,6 @@ def main():
              if abs(float(m.group(2)) - float(m.group(4))) < 1 and abs(float(m.group(1)) - float(m.group(3))) > 30]
     check("arch sibling arrow leaves sideways", len(horiz) >= 1, f"n={len(horiz)}")
     check("arch inputs do not share a point", _terminals(arch_svg) > 8, f"sep={_terminals(arch_svg):.1f}")
-    ink = open(f"{WORK}/ink.svg", encoding="utf-8").read() if False else ""
     rc, _ = run("flow", "examples/flow_decision.json", "--theme", "ink", "-o", f"{WORK}/ink.html")
     ink = open(f"{WORK}/ink.svg", encoding="utf-8").read() if rc == 0 else ""
     check("theme ink reaches the svg", rc == 0 and "#2d3142" in ink)
@@ -175,7 +195,7 @@ def main():
           and "Export PNG" in html and "Annotate" not in html and "fonts.googleapis" not in html
           and "<h1" not in html)
     check("title sits inside the copied svg",
-          'font-size="18"' in svg_in_page and ">Bar Chart<" in svg_in_page)
+          'font-size="18"' in svg_in_page and ">Slowest first<" in svg_in_page)
     check("print hides the toolbar", "@media print" in html and ".gbar{display:none}" in html)
     rc, _ = run("bar", "examples/bar_latency.csv", "--cat", "service", "--val", "p99_latency_ms",
                 "--no-grid", "--no-markers", "--highlight", "Payment Pipeline",
@@ -187,7 +207,16 @@ def main():
     check("highlight and subtitle are on the figure",
           "#eb6c36" in bh and ">Latency<" in bh and ">p99<" in bh)
 
-    print("== geo ==")
+    rc, _ = run("export", f"{WORK}/s", "--to", "svg", "--layout", "social", "-o", f"{WORK}/s-social.svg")
+    check("export scatter social svg", rc == 0 and os.path.exists(f"{WORK}/s-social.svg"))
+    rc, _ = run("export", f"{WORK}/d", "--to", "svg", "-o", f"{WORK}/d-export.svg")
+    check("export schema svg", rc == 0 and os.path.exists(f"{WORK}/d-export.svg"))
+    rc, out = run("export", f"{WORK}/b", "--to", "png", "-o", f"{WORK}/b.png")
+    png = open(f"{WORK}/b.png", "rb").read(8) if rc == 0 and os.path.exists(f"{WORK}/b.png") else b""
+    check("export png", rc == 0 and png.startswith(b"\x89PNG") and os.path.getsize(f"{WORK}/b.png") > 1000, out[:220])
+
+
+def geo_checks():
     rc, _ = run("validate", "examples/geo_cities.csv", "--type", "geo", "--x", "lon", "--y", "lat")
     check("validate geo", rc == 0)
     rc, _ = run("geo", "examples/geo_cities.csv", "--lat", "lat", "--lon", "lon", "--label", "city",
@@ -197,16 +226,17 @@ def main():
         rc2, out2 = run("audit", f"{WORK}/g.svg")
         gsvg = open(f"{WORK}/g.svg", encoding="utf-8").read()
         check("audit geo clean", rc2 == 0, out2[:200])
-        check("geo draws points and a scale", gsvg.count("<circle") >= 8 and "km" in gsvg)
+        check("geo draws its points and names the projection", gsvg.count("<circle") == 8 and "Web Mercator" in gsvg)
         check("geo title is on the figure", 'font-size="18"' in gsvg and ">Cities<" in gsvg)
-        check("geo draws a coastline", gsvg.count('fill="#f4f0e8"') >= 3)
+        check("geo draws a coastline", gsvg.count('fill="#f4f0e8"') == 1 and gsvg.count(" Z M") >= 3)
 
-    print("== flow --auto ==")
+
+def auto_checks():
     rc, _ = run("flow", "examples/flow_decision.json", "--auto", "-o", f"{WORK}/fa.html")
     check("flow --auto renders", rc == 0 and os.path.exists(f"{WORK}/fa.svg"))
     rc, _ = run("audit", f"{WORK}/fa.svg")
     check("flow --auto audit clean", rc == 0)
-    import re as _re
+    import re
     cross = {"nodes": [{"id": "l", "name": "L", "shape": "oval"}, {"id": "r", "name": "R", "shape": "oval"},
                         {"id": "x", "name": "X"}, {"id": "y", "name": "Y"}],
              "edges": [{"from": "l", "to": "y", "label": "a"}, {"from": "r", "to": "x", "label": "b"}]}
@@ -215,65 +245,20 @@ def main():
     rc, _ = run("flow", cj, "--auto", "-o", f"{WORK}/fx.html")
     svgx = open(f"{WORK}/fx.svg").read()
     px = {m.group(2): float(m.group(1)) for m in
-          _re.finditer(r'x="([0-9.]+)"[^>]*>([XY])<', svgx)}
+          re.finditer(r'x="([0-9.]+)"[^>]*>([XY])<', svgx)}
     check("flow --auto uncrosses (Y left of X)", rc == 0 and px.get("Y", 1e9) < px.get("X", -1), str(px))
 
-    print("== audit catches slop ==")
+
+def slop_checks():
     bad_svg = os.path.join(WORK, "bad.svg")
     open(bad_svg, "w").write("<svg viewBox=\"0 0 100 100\"><text font-family='X' font-size=\"24\">DupTitleDupTitleDupTitleDup</text>"
                              "<text font-size=\"24\">DupTitleDupTitleDupTitleDup</text></svg>")
     rc, out = run("audit", bad_svg)
     check("audit rejects slop", rc == 1, out[:160])
 
-    print("== export ==")
-    rc, _ = run("export", f"{WORK}/s", "--to", "svg", "--layout", "social", "-o", f"{WORK}/s-social.svg")
-    check("export scatter social svg", rc == 0 and os.path.exists(f"{WORK}/s-social.svg"))
-    rc, _ = run("export", f"{WORK}/d", "--to", "svg", "-o", f"{WORK}/d-export.svg")
-    check("export schema svg", rc == 0 and os.path.exists(f"{WORK}/d-export.svg"))
-    rc, out = run("export", f"{WORK}/b", "--to", "png", "-o", f"{WORK}/b.png")
-    png = open(f"{WORK}/b.png", "rb").read(8) if rc == 0 and os.path.exists(f"{WORK}/b.png") else b""
-    check("export png", rc == 0 and png.startswith(b"\x89PNG") and os.path.getsize(f"{WORK}/b.png") > 1000, out[:220])
 
-    print("== doc ==")
-    md = os.path.join(WORK, "t.md")
-    open(md, "w").write('# T\n\n```graph:flow id="d1" title="D"\n'
-                         '{"nodes": [{"id": "a", "shape": "oval", "name": "A"}], "edges": []}\n```\n')
-    rc, _ = run("doc", md, "--out-dir", f"{WORK}/assets")
-    check("doc compiles", rc == 0 and os.path.exists(f"{WORK}/assets/d1.svg"))
-    rc, _ = run("doc", md, "--out-dir", f"{WORK}/assets")
-    anchors = open(md).read().count("<!-- graph:d1 -->")
-    check("doc idempotent links", rc == 0 and anchors == 1, f"anchors={anchors}")
-    rc, _ = run("doc", md, "--out-dir", f"{WORK}/assets", "--check")
-    check("doc --check ok", rc == 0)
-    txt = open(md).read().replace('"name": "A"', '"name": "A2"')
-    open(md, "w").write(txt)
-    rc, _ = run("doc", md, "--out-dir", f"{WORK}/assets", "--check")
-    check("doc --check stale exits 1", rc == 1)
 
-    print("== extract + monitor ==")
-    sql = os.path.join(WORK, "s.sql")
-    open(sql, "w").write("CREATE TABLE t (id UUID PRIMARY KEY, x INT,\nFOREIGN KEY (x) REFERENCES u (id)\n);\n"
-                         "CREATE TABLE u (id UUID PRIMARY KEY);\n")
-    rc, out = run("extract", "schema", sql)
-    spec = json.loads(out)
-    fk = [c for t in spec["tables"] for c in t["columns"] if c.get("fk")]
-    check("extract marks fk", rc == 0 and len(fk) == 1 and spec["relations"], out[:160])
-    prisma = os.path.join(WORK, "m.prisma")
-    open(prisma, "w").write("model User {\n  id String @id\n  teamId String?\n"
-                            "  team Team? @relation(fields: [teamId], references: [id])\n}\n"
-                            "model Team {\n  id String @id\n}\n")
-    rc, out = run("extract", "schema", prisma)
-    check("extract prisma relations", rc == 0 and "teamId" in out and '"1:N"' in out, out[:160])
-    dj = os.path.join(WORK, "m_dj.py")
-    open(dj, "w").write("from django.db import models\nclass Team(models.Model):\n"
-                        "    name = models.CharField(max_length=9)\n"
-                        "class User(models.Model):\n    team = models.ForeignKey(Team, on_delete=models.CASCADE)\n")
-    rc, out = run("extract", "schema", dj)
-    check("extract django relations", rc == 0 and '"1:N"' in out, out[:160])
-    rc, out = run("monitor")
-    check("monitor graceful json", rc == 0 and json.loads(out).get("drift") in (True, False), out[:120])
-
-    print("== budget ==")
+def budget_checks():
     big = os.path.join(WORK, "big.json")
     nodes = [{"id": f"n{i}", "name": f"N{i}", "layer": i // 4} for i in range(10)]
     edges = [{"from": f"n{i}", "to": f"n{i+1}"} for i in range(9)]
@@ -291,65 +276,16 @@ def main():
     rc, out = run("validate", big)
     check("budget false hides the size warning", rc == 0 and "past 9" not in out, out[:160])
 
-    print("== mcp ==")
+
+def mcp_checks():
     try:
         rs = mcp(['{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}',
                   '{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"validate","arguments":{"target":"examples/flow_decision.json"}}}'])
         names = [t["name"] for t in rs[0]["result"]["tools"]]
         check("mcp tools/list", "validate" in names and "render" in names, str(names))
-        check("mcp validate call", '"ok": true' in rs[1]["result"]["content"][0]["text"])
+        check("mcp validate call", '"ok": true' in rs[1]["result"]["content"][0]["text"], str(rs[1]))
     except Exception as e:  # noqa: BLE001
         check("mcp smoke", False, str(e))
-
-    print("== sync bot (needs git) ==")
-    import shutil as _sh
-    if _sh.which("git"):
-        gp = os.path.join(WORK, "gitproj")
-        _sh.rmtree(gp, ignore_errors=True)  # a repository left by an earlier run would change what sync sees
-        os.makedirs(gp + "/models", exist_ok=True)
-        open(gp + "/models/s.sql", "w").write("CREATE TABLE t (id UUID PRIMARY KEY);\n")
-        open(gp + "/graph.monitor.json", "w").write(
-            '{"mappings": [{"code": "models/*.sql", "domain": "database", "kind": "schema", "spec": "docs/s.graph.json"}]}')
-        env = dict(os.environ, GIT_CONFIG_NOSYSTEM="1", EMAIL="t@t")
-        subprocess.run(["git", "init", "-q", gp], check=True)
-        subprocess.run(["git", "-C", gp, "add", "-A"], check=True)
-        subprocess.run(["git", "-C", gp, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "b"], check=True)
-        # v1 spec matches v1 code: extract + commit
-        run("extract", "schema", gp + "/models/s.sql", "-o", gp + "/docs/s.graph.json")
-        subprocess.run(["git", "-C", gp, "add", "-A"], check=True)
-        subprocess.run(["git", "-C", gp, "-c", "user.email=t@t", "-c", "user.name=t", "commit", "-qm", "s"], check=True)
-        open(gp + "/models/s.sql", "w").write("CREATE TABLE t (id UUID PRIMARY KEY, x INT);\n")
-        open(gp + "/notes.txt", "w").write("someone's unrelated work\n")
-        rc, out = run("sync", "--path", gp, "--map", gp + "/graph.monitor.json", "--commit")
-        try:
-            rep = json.loads(out)
-            check("sync fixes drift+commits",
-                  rc == 0 and rep["synced"] and rep["committed"]
-                  and "+column 'x'" in rep["synced"][0]["diff"], out[:300])
-        except (json.JSONDecodeError, KeyError, IndexError):
-            check("sync fixes drift+commits", False, out[:300])
-        shown = subprocess.run(["git", "-C", gp, "show", "--name-only", "--format=", "HEAD"], capture_output=True, text=True).stdout.split()
-        left = subprocess.run(["git", "-C", gp, "status", "--porcelain"], capture_output=True, text=True).stdout
-        check("sync commits only what it wrote", shown == ["docs/s.graph.json"] and "notes.txt" in left
-              and "models/s.sql" in left, f"{shown} / {left}")
-        rc, out = run("monitor", "--path", gp, "--map", gp + "/graph.monitor.json", "--ci")
-        check("monitor clean after sync", rc == 0 and json.loads(out)["drift"] is False, out[:200])
-    else:
-        check("sync bot (git absent, skipped)", True)
-
-    charts()
-    agent_loop()
-    known_bugs()
-    outline_checks()
-    scene_checks()
-    apply_checks()
-    edit_loop_checks()
-    story_checks()
-    style_checks()
-    layout_checks()
-
-    print(f"\n{len(PASS)} passed, {len(FAIL)} failed" + (f": {FAIL}" if FAIL else ""))
-    raise SystemExit(1 if FAIL else 0)
 
 
 def _els(root, name):
@@ -370,14 +306,11 @@ def _chart_one(kind, path):
 def charts():
     """Every taxonomy chart draws, audits, and keeps the caps that were promised."""
     import xml.etree.ElementTree as ET
-    print("== chart types ==")
     csv_body = {
         "bubble": "x,y,size,group\n1,2,3,a\n2,3,8,a\n3,1,2,b\n",
-        "beeswarm": "cat,val\nA,1\nA,1.2\nA,2\nB,3\nB,3.4\n",
         "step": "x,y,group\n1,2,a\n2,2,a\n3,4,a\n1,1,b\n2,3,b\n",
         "slope": "cat,a,b\nAlpha,2,5\nBeta,4,3\nGamma,1,1\n",
         "bump": "x,name,rank\nJan,A,1\nJan,B,2\nFeb,A,2\nFeb,B,1\n",
-        "ridgeline": "group,val\nA,1\nA,1.2\nA,2\nA,2.4\nB,3\nB,3.2\nB,4\nB,3.5\n",
         "stack": "cat,group,val\nMon,read,2\nMon,write,1\nTue,read,3\nTue,write,2\n",
         "dumbbell": "cat,a,b\nAPI,10,40\nDB,20,25\n",
         "waterfall": "cat,val\nStart,10\nGain,4\nLoss,-2\nTotal,12\n",
@@ -386,74 +319,35 @@ def charts():
         "violin": "group,val\nA,1\nA,1.4\nA,2\nA,2.2\nA,3\nB,4\nB,4.2\nB,5\nB,5.5\nB,6\n",
         "strip": "group,val\nA,1\nA,2\nA,2.5\nB,4\nB,4.2\n",
         "pie": "cat,val\nA,4\nB,2\nC,1\n",
-        "donut": "cat,val\nA,4\nB,2\nC,1\n",
-        "waffle": "cat,val\nA,50\nB,30\nC,20\n",
         "treemap": "name,parent,val\nRoot,,0\nA,Root,3\nB,Root,1\nA1,A,2\n",
-        "icicle": "name,parent,val\nRoot,,0\nA,Root,3\nB,Root,1\n",
-        "sunburst": "name,parent,val\nRoot,,0\nA,Root,3\nB,Root,1\n",
         "heatmap": "x,y,val\na,a,1\na,b,3\nb,a,2\nb,b,4\n",
         "calendar": "date,val\n2026-01-05,1\n2026-01-06,3\n2026-01-12,2\n",
         "radar": "axis,series,val\nspeed,one,3\ncost,one,2\nrisk,one,4\nspeed,two,2\ncost,two,4\nrisk,two,1\n",
-        "polar": "cat,val\nN,2\nE,4\nS,1\nW,3\n",
         "candle": "x,open,high,low,close\nMon,10,12,9,11\nTue,11,11,8,9\nWed,9,13,9,12\n",
         "status": "row,col,state\nweb,mon,ok\nweb,tue,warn\ndb,mon,down\ndb,tue,ok\n",
         "forest": "cat,est,lo,hi\nA,1.2,0.4,2.0\nB,-0.3,-1.1,0.4\n",
         "qq": "val\n1\n1.2\n2\n2.4\n3\n3.1\n4\n",
-        "volcano": "x,y,label\n0.2,0.4,a\n1.5,0.001,b\n-1.4,0.01,c\n0.1,0.8,d\n",
         "sankey": "src,dst,val\na,b,3\na,c,1\nb,d,3\nc,d,1\n",
-        "stream": "x,group,val\n1,a,2\n1,b,1\n2,a,3\n2,b,2\n3,a,2\n3,b,4\n",
         "funnel": "cat,val\nSee,100\nTry,40\nPay,10\n",
         "combo": "x,bar,line\nMon,2,0.2\nTue,4,0.5\nWed,3,0.4\n",
         "quadrant": "x,y,label\n1,2,A\n-1,3,B\n2,-1,C\n-2,-2,D\n",
-        "contour": "x,y,z\n0,0,1\n1,0,2\n0,1,2\n1,1,4\n0.5,0.5,3\n",
-        "heatgeo": "lat,lon,val\n52.4,-1.5,2\n52.5,-1.4,5\n53.4,-2.2,8\n53.5,-2.3,3\n",
+        "columns3d": "x,y,val\nQ1,North,12\nQ2,North,18\nQ3,North,7\nQ1,South,9\nQ2,South,14\nQ3,South,20\n",
+        "mekko": "cat,group,val\nEU,Pro,30\nEU,Free,20\nUS,Pro,60\nUS,Free,40\nAsia,Pro,3\nAsia,Free,2\n",
+        "bullet": "cat,val,target\nSales,82,90\nTrials,64,50\nRenewals,71,71\n",
+        "pareto": "cat,val\nAuth,9\nTimeouts,48\nBad input,21\nOther,4\n",
+        "hexbin": "x,y\n1,2\n1.1,2.1\n1.2,2\n3,4\n3.1,4\n5,3\n",
         "od": "lon,lat,lon2,lat2,val\n-1.5,52.4,4.4,51.9,4\n-2.2,53.4,4.5,51.9,2\n",
-        "cluster": "lat,lon\n52.40,-1.50\n52.41,-1.51\n52.42,-1.49\n53.48,-2.24\n",
     }
     json_body = {
-        "dag": {"title": "Dag", "nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}, {"id": "c", "name": "C"}],
-                "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}]},
-        "force": {"title": "Force", "nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}, {"id": "c", "name": "C"}],
-                  "edges": [{"from": "a", "to": "b"}, {"from": "b", "to": "c"}, {"from": "a", "to": "c"}]},
-        "radial": {"title": "Radial", "nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}, {"id": "c", "name": "C"}],
-                   "edges": [{"from": "a", "to": "b"}, {"from": "a", "to": "c"}]},
         "tree": {"title": "Tree", "nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B", "parent": "a"},
                                              {"id": "c", "name": "C", "parent": "a"}, {"id": "d", "name": "D", "parent": "b"}]},
-        "dtree": {"title": "Split", "nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B", "parent": "a", "label": "yes"},
-                                               {"id": "c", "name": "C", "parent": "a", "label": "no"}]},
-        "nested": {"title": "Nest", "nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B", "parent": "a"},
-                                               {"id": "c", "name": "C", "parent": "a"}]},
-        "kg": {"title": "KG", "nodes": [{"id": "a", "name": "A", "kind": "type"}, {"id": "b", "name": "B", "kind": "value"}],
-               "edges": [{"from": "a", "to": "b"}]},
-        "context": {"title": "Context", "nodes": [{"id": "u", "name": "User", "kind": "person"},
-                                                   {"id": "s", "name": "System", "kind": "system", "focal": True}],
-                    "edges": [{"from": "u", "to": "s", "label": "uses"}]},
-        "uml": {"title": "Classes", "nodes": [{"id": "a", "name": "Animal", "attrs": ["age"], "methods": ["speak"]},
-                                               {"id": "d", "name": "Dog", "attrs": ["breed"], "methods": ["bark"]}],
-                "edges": [{"from": "d", "to": "a", "kind": "inherit"}]},
-        "deploy": {"title": "Deploy", "zones": [{"id": "z", "name": "Edge", "nodes": [{"id": "a", "name": "Proxy"}, {"id": "b", "name": "Web"}]}]},
-        "layers": {"title": "Layers", "layers": [{"name": "API", "sub": "http"}, {"name": "Core", "sub": "rules"}, {"name": "Store", "sub": "sql"}]},
-        "integration": {"title": "Flow", "nodes": [{"id": "s", "name": "CRM", "col": "source"}, {"id": "c", "name": "Core", "col": "core"},
-                                                    {"id": "k", "name": "App", "col": "consumer"}],
-                        "edges": [{"from": "s", "to": "c", "label": "in"}, {"from": "c", "to": "k", "label": "out"}]},
-        "current": {"title": "Now", "nodes": [{"id": "a", "name": "Billing", "group": "Finance"},
-                                               {"id": "b", "name": "Ledger", "group": "Finance"},
-                                               {"id": "c", "name": "Site", "group": "Web"}]},
-        "er": {"title": "ER", "entities": [{"id": "u", "name": "User", "attrs": [{"name": "id", "key": "pk"}, {"name": "name"}]},
-                                           {"id": "o", "name": "Order", "attrs": [{"name": "id", "key": "pk"}]}],
-               "relations": [{"from": "u", "to": "o", "from_card": "1", "to_card": "*"}]},
-        "wardley": {"title": "Wardley", "nodes": [{"id": "a", "name": "Compute", "visibility": 0.8, "evolution": 0.7},
-                                                   {"id": "b", "name": "Custom app", "visibility": 0.4, "evolution": 0.2}],
-                    "edges": [{"from": "b", "to": "a"}]},
+        "venn": {"title": "Venn", "sets": [{"name": "Fast", "items": ["Go", "Rust", "C++"]}, {"name": "Easy", "items": ["Go", "Python"]},
+                                           {"name": "Data", "items": ["Python", "R", "Go"]}]},
+        "mindmap": {"title": "Mind map", "nodes": [{"id": "a", "name": "Launch"}, {"id": "b", "name": "Product", "parent": "a"},
+                                                   {"id": "c", "name": "Beta", "parent": "b"}, {"id": "d", "name": "Press", "parent": "a"}]},
         "swim": {"title": "Swim", "lanes": [{"id": "d", "name": "Dev"}, {"id": "r", "name": "Review"}],
                  "nodes": [{"id": "a", "name": "Write", "lane": "d"}, {"id": "b", "name": "Check", "lane": "r"}],
                  "edges": [{"from": "a", "to": "b"}]},
-        "state": {"title": "State", "nodes": [{"id": "n", "name": "New"}, {"id": "p", "name": "Paid"}, {"id": "s", "name": "Shipped"}],
-                  "edges": [{"from": "n", "to": "p", "label": "pay"}, {"from": "p", "to": "s", "label": "ship"},
-                            {"from": "s", "to": "n", "label": "return"}]},
-        "bpmn": {"title": "BPMN", "nodes": [{"id": "s", "name": "Start", "shape": "event"}, {"id": "t", "name": "Check", "shape": "task"},
-                                             {"id": "g", "name": "OK", "shape": "gateway"}, {"id": "e", "name": "End", "shape": "event"}],
-                 "edges": [{"from": "s", "to": "t"}, {"from": "t", "to": "g"}, {"from": "g", "to": "e", "label": "yes"}]},
         "fishbone": {"title": "Cause", "problem": "Latency", "ribs": [{"name": "Code", "causes": ["N+1", "lock"]},
                                                                       {"name": "Data", "causes": ["index"]}]},
         "flywheel": {"title": "Loop", "hub": "Trust", "nodes": [{"name": "Ship"}, {"name": "Learn"}, {"name": "Fix"}]},
@@ -467,13 +361,8 @@ def charts():
         "journey": {"title": "Journey", "stages": [{"name": "See", "score": 3, "note": "ad"},
                                                     {"name": "Try", "score": 4, "note": "trial"},
                                                     {"name": "Pay", "score": 2, "note": "price"}]},
-        "story": {"title": "Map", "backbone": ["Browse", "Buy"],
-                  "releases": [{"name": "R1", "stories": ["Search", "Cart"]}, {"name": "R2", "stories": ["Pay"]}]},
-        "org": {"title": "Org", "nodes": [{"id": "a", "name": "Lead", "sub": "eng"}, {"id": "b", "name": "A", "parent": "a", "sub": "api"},
-                                           {"id": "c", "name": "B", "parent": "a", "sub": "web"}]},
         "math": {"title": "Sine", "xmin": -6.28, "xmax": 6.28, "ymin": -1.5, "ymax": 1.5,
                  "equations": ["y = sin(x)"]},
-        "venn": {"title": "Overlap", "sets": [{"name": "A", "size": 20}, {"name": "B", "size": 16}], "overlap": 6},
         "choropleth": {"type": "FeatureCollection", "title": "Regions", "features": [
             {"type": "Feature", "properties": {"name": "West", "value": 2},
              "geometry": {"type": "Polygon", "coordinates": [[[-1.6, 52.3], [-1.2, 52.3], [-1.2, 52.6], [-1.6, 52.6], [-1.6, 52.3]]]}},
@@ -490,29 +379,14 @@ def charts():
         with open(path, "w", encoding="utf-8") as f:
             json.dump(spec, f)
         drawn[kind] = _chart_one(kind, path)
-    for kind, path in (
-        ("container", os.path.join(HERE, "examples", "arch.json")),
-        ("component", os.path.join(HERE, "examples", "arch.json")),
-        ("process", os.path.join(HERE, "examples", "seq_checkout.json")),
-        ("flowsheet", os.path.join(HERE, "examples", "flow_decision.json")),
-        ("decision", os.path.join(HERE, "examples", "flow_decision.json")),
-        ("point", os.path.join(HERE, "examples", "geo_cities.csv")),
-    ):
-        rc, out = run("chart", kind, path, "-o", os.path.join(WORK, "alias-" + kind + ".html"))
-        svg = os.path.join(WORK, "alias-" + kind + ".svg")
-        if rc != 0 or not os.path.exists(svg):
-            check(f"chart alias {kind}", False, out[-240:])
-            continue
-        rc2, out2 = run("audit", svg)
-        check(f"chart alias {kind}", rc2 == 0, out2[-240:])
-    rc, out = run("chart", "terrain", "x", "-o", os.path.join(WORK, "no.html"))
-    check("terrain refused", rc != 0 and "DEM" in out, out[-200:])
-    rc, out = run("chart", "print", "x", "-o", os.path.join(WORK, "no.html"))
-    check("print refused", rc != 0 and "pdf" in out, out[-200:])
+    for kind, word in (("er", "use schema"), ("dag", "use flow"), ("donut", "use chart pie"), ("contour", "nothing replaces it"),
+                       ("print", "pdf")):
+        rc, out = run("chart", kind, os.path.join(WORK, "pie.csv"), "-o", os.path.join(WORK, "no.svg"))
+        check(f"removed kind {kind} says what to use", rc != 0 and word in out, out[-200:])
     rc, out = run("validate", os.path.join(WORK, "heatmap.csv"), "--type", "heatmap")
     check("validate heatmap", rc == 0, out[-200:])
     rc, out = run("describe", "heatmap")
-    check("describe heatmap", rc == 0 and "Cell color follows val" in out, out[-160:])
+    check("describe heatmap", rc == 0 and "cell color follows val" in out, out[-160:])
     rc, out = run("export", os.path.join(WORK, "heatmap"), "--to", "svg", "-o", os.path.join(WORK, "heatmap-ex.svg"))
     check("chart export round-trip", rc == 0 and os.path.exists(os.path.join(WORK, "heatmap-ex.svg")), out[-200:])
     pie = os.path.join(WORK, "pie9.csv")
@@ -521,19 +395,10 @@ def charts():
     check("pie of 9 refused", rc != 0 and "slices" in out, out[-200:])
     rc, out = run("chart", "pie", pie, "-o", os.path.join(WORK, "pie9.html"), "--title", "Pie", "--no-budget")
     check("pie --no-budget draws", rc == 0, out[-200:])
-    if drawn.get("state"):
-        root = ET.parse(drawn["state"]).getroot()
-        ship = [el for el in _els(root, "text") if (el.text or "") == "Shipped"]
-        circs = _els(root, "circle")
-        ok = False
-        if ship and circs:
-            circ = min(circs, key=lambda c: abs(float(c.get("cx")) - float(ship[0].get("x"))))
-            ok = float(ship[0].get("y")) > float(circ.get("cy")) + float(circ.get("r"))
-        check("state label sits under the circle", ok)
     if drawn.get("sankey"):
         root = ET.parse(drawn["sankey"]).getroot()
-        bars = [el for el in _els(root, "rect") if el.get("width") == "12"]
-        labels = {el.text: el for el in _els(root, "text") if (el.text or "") in ("a", "b", "c", "d")}
+        bars = [el for el in _els(root, "rect") if float(el.get("width")) == 12]
+        labels = {el.text[0]: el for el in _els(root, "text") if (el.text or "") in ("a 4", "b 3", "c 1", "d 4")}  # name and flow
         ribbons = [el for el in _els(root, "path") if (el.get("d") or "").rstrip().endswith("Z")]
         ok = len(bars) == 4 and set(labels) == {"a", "b", "c", "d"} and len(ribbons) == 4
         ax = float(labels["a"].get("x"))
@@ -543,7 +408,7 @@ def charts():
         for name in ("b", "c"):
             lab = labels[name]
             lx, ly = float(lab.get("x")), float(lab.get("y"))
-            near = [b for b in bars if abs(float(b.get("x")) + 6 - lx) < 4]
+            near = [b for b in bars if 0 < lx - float(b.get("x")) - 12 < 12]
             if not near:
                 ok = False
                 continue
@@ -561,11 +426,11 @@ def charts():
         cells = [el for el in _els(root, "text") if el.get("text-anchor") == "middle" and (el.text or "") in ("1", "4")]
         got = {el.text: el.get("fill") for el in cells}
         check("heatmap text contrasts with the cell", got.get("1") == "#2d3142" and got.get("4") == "#ffffff", str(got))
-    if drawn.get("org"):
-        root = ET.parse(drawn["org"]).getroot()
-        boxes = [el for el in _els(root, "rect") if el.get("width") == "156"]
+    if drawn.get("tree"):
+        root = ET.parse(drawn["tree"]).getroot()
+        boxes = [el for el in _els(root, "rect") if el.get("data-node")]
         left = min(float(el.get("x")) for el in boxes) if boxes else -1
-        check("org boxes stay on the canvas", left >= 16, str(left))
+        check("tree boxes stay on the canvas", len(boxes) == 4 and left >= 16, str(left))
     slope = os.path.join(WORK, "math-slope.json")
     with open(slope, "w", encoding="utf-8") as f:
         json.dump({"title": "Slope", "xmin": 0, "xmax": 2, "ymin": 0, "ymax": 2, "equal": True,
@@ -574,7 +439,7 @@ def charts():
     ok = False
     if rc == 0:
         root = ET.parse(os.path.join(WORK, "math-slope.svg")).getroot()
-        paths = [el for el in _els(root, "path") if el.get("stroke") == "#0072B2"]
+        paths = [el for el in _els(root, "path") if el.get("stroke-linejoin")]
         if paths:
             nums = [float(v) for v in __import__("re").findall(r"-?\d+\.?\d*", paths[0].get("d"))]
             if len(nums) >= 4:
@@ -590,7 +455,7 @@ def charts():
     if rc == 0:
         root = ET.parse(os.path.join(WORK, "math-pole.svg")).getroot()
         axis = [el for el in _els(root, "line") if el.get("x1") == el.get("x2") and el.get("stroke-width") == "1.3"]
-        paths = [el for el in _els(root, "path") if el.get("stroke") == "#0072B2"]
+        paths = [el for el in _els(root, "path") if el.get("stroke-linejoin")]
         if axis and len(paths) >= 2:
             vx = float(axis[0].get("x1"))
             ok = True
@@ -618,7 +483,6 @@ def charts():
 def agent_loop():
     """What an agent relies on: one command, JSON out, no tracebacks, an audit that sees overlaps."""
     import xml.etree.ElementTree as ET
-    print("== agent loop ==")
     flow = os.path.join(WORK, "loop.json")
     with open(flow, "w", encoding="utf-8") as f:
         json.dump({"title": "Loop", "nodes": [{"id": "a", "name": "Start", "shape": "oval"},
@@ -654,7 +518,7 @@ def agent_loop():
             rc, out = run(*argv)
             if rc == 0 or "Traceback" in out or '"fix"' not in out:
                 clean = False
-                print("     ", cmd, name, out[:160])
+                say(f"      {cmd} {name} {out[:160]}")
     check("malformed specs get a fix, not a traceback", clean)
     nan = os.path.join(WORK, "nan.csv")
     with open(nan, "w", encoding="utf-8") as f:
@@ -720,7 +584,6 @@ def agent_loop():
     text = rs[3]["result"]["content"][0]["text"] if len(rs) > 3 else ""
     check("mcp render takes inline CSV", '"ok": true' in text and os.path.exists(out_html), text[:200])
 
-    print("== wrap, groups, mermaid ==")
     wrap = os.path.join(WORK, "wrap.json")
     with open(wrap, "w", encoding="utf-8") as f:
         json.dump({"title": "Wrap", "nodes": [
@@ -801,7 +664,7 @@ def agent_loop():
     rc, out = run("export", inl, "--to", "drawio")
     check("export redraws an inline render", rc == 0 and os.path.isfile(inl + ".drawio"), out[-200:])
     rc, out = run("mermaid", "-o", os.path.join(WORK, "nospec.svg"))
-    check("no spec is a JSON error, not a wait on stdin", rc == 1 and '"no spec given"' in out, out[:200])
+    check("no spec is a JSON error, not a wait on stdin", rc == 2 and '"no spec given"' in out, out[:200])
     fm = os.path.join(WORK, "frontmatter.mmd")
     with open(fm, "w", encoding="utf-8") as f:
         f.write("\n".join(["---", "title: T", "---", "flowchart TD", "  A[open --> B", ""]))
@@ -829,7 +692,7 @@ def agent_loop():
           lay[:1] and lay[0].startswith("actors: User") and any(l.startswith("1. User -> API Gateway") for l in lay), out[-300:])
     rc, out = run("schema", os.path.join(HERE, "examples", "schema_ecommerce.json"), "-o", os.path.join(WORK, "outline_schema.svg"))
     lay = (json.loads(out) if rc == 0 else {}).get("layout") or []
-    check("a schema's verdict lists its tables", any(l.startswith("tables: users") for l in lay), out[-300:])
+    check("a schema's verdict lists its tables", lay == ["columns 1-3: users / orders / order_items"], out[-300:])
     # the audit reads SVG written by other tools: stylesheet rules, nested <svg>, lines placed in em
     other = os.path.join(WORK, "other_css.svg")
     with open(other, "w", encoding="utf-8") as f:
@@ -886,7 +749,6 @@ def _dump(name, obj):
 
 def known_bugs():
     """One check per bug found while inventorying the engine."""
-    print("== known bugs (P1b) ==")
     seq = _dump("b1.json", {"actors": [{"id": "api"}, {"id": "db", "name": "Database"}],
                             "messages": [{"from": "api", "to": "db", "label": "query"}]})
     rc, out = run("seq", seq, "-o", os.path.join(WORK, "b1.svg"))
@@ -953,9 +815,6 @@ def known_bugs():
     # receipt v2: a diagram's receipt holds the scene it drew, so export doesn't need the spec file
     spec = _dump("b11-flow.json", json.load(open(os.path.join(HERE, "examples", "flow_decision.json"), encoding="utf-8")))
     b11f = os.path.join(WORK, "b11-flow.svg")
-    for ext in (".svg", ".html", ".graph.json"):  # a drawing left by an earlier run would make this an edit
-        if os.path.exists(os.path.join(WORK, "b11-flow" + ext)):
-            os.remove(os.path.join(WORK, "b11-flow" + ext))
     run("flow", spec, "-o", b11f)
     os.remove(spec)
     rc, out = run("export", b11f, "--to", "svg", "-o", os.path.join(WORK, "b11-flow-export.svg"))
@@ -1007,7 +866,6 @@ def known_bugs():
 
 def outline_checks():
     """--outline adds the structured outline; without it the verdict stays as short as before."""
-    print("== outline ==")
     rc, out = run("flow", "examples/flow_decision.json", "-o", os.path.join(WORK, "ol-flow.svg"), "--outline")
     v = json.loads(out) if rc == 0 else {}
     o = v.get("outline", {})
@@ -1032,19 +890,19 @@ def outline_checks():
     check("seq --outline lists actors and messages in order",
           o.get("actors", [None])[0] == "Customer" and o.get("messages", [{}])[0].get("label") == "Submit Order", out[-300:])
     # the boxes-and-links charts mark their nodes, so they get an outline and an export
-    dag = os.path.join(WORK, "ol-dag.svg")
-    rc, out = run("chart", "dag", "tests/golden/inputs/charts/dag.json", "-o", dag, "--outline")
+    swim = os.path.join(WORK, "ol-swim.svg")
+    rc, out = run("chart", "swim", "tests/golden/inputs/charts/swim.json", "-o", swim, "--outline")
     o = (json.loads(out) if rc == 0 else {}).get("outline", {})
-    check("chart dag --outline lists its nodes and edges",
-          [n["id"] for n in o.get("nodes", [])] == ["a", "b", "c"] and len(o.get("edges", [])) == 2, out[-300:])
-    rc, out = run("export", dag, "--to", "drawio", "-o", os.path.join(WORK, "ol-dag.drawio"))
-    check("chart dag exports its boxes and arrows to draw.io", rc == 0 and "3 boxes, 2 arrows" in out, out[-200:])
+    check("chart swim --outline lists its nodes and edges",
+          [n["id"] for n in o.get("nodes", [])] == ["a", "b"] and len(o.get("edges", [])) == 1, out[-300:])
+    rc, out = run("export", swim, "--to", "drawio", "-o", os.path.join(WORK, "ol-swim.drawio"))
+    check("chart swim exports its boxes and arrows to draw.io, and names the lanes that it can't",
+          rc == 0 and '"boxes": 2, "arrows": 1' in out and "leaves out" in out and "Review" in out, out[-300:])
 
 
 def layout_checks():
     """The layered kernel: flows and arch draw once, a long flow wraps, and schema tables placed
     with x and y keep their columns."""
-    print("== layout ==")
     import re as _re
     rc, out = run("flow", "examples/flow_decision.json", "-o", os.path.join(WORK, "l-v2.svg"))
     v2 = json.loads(out) if rc == 0 else {}
@@ -1052,8 +910,8 @@ def layout_checks():
     store = json.loads(out1) if rc1 == 0 else {}
     check("flow draws with the layered kernel and passes the audit", v2.get("ok") is True, out[-300:])
     check("schema tables placed with x and y draw in those columns, in the order of y",
-          store.get("ok") is True and store.get("layout", [])[1:] == ["column 1: datasets", "column 2: runs | metrics",
-                                                                       "column 3: checkpoints | evals"], out1[-300:])
+          store.get("ok") is True and store.get("layout", []) == ["column 1: datasets", "column 2: runs | metrics",
+                                                                   "column 3: checkpoints | evals"], out1[-300:])
     long_flow = os.path.join(WORK, "l-long.json")
     with open(long_flow, "w", encoding="utf-8") as f:
         json.dump({"title": "Long", "nodes": [{"id": f"s{i}", "name": f"Step {i}"} for i in range(30)],
@@ -1068,7 +926,6 @@ def layout_checks():
 
 def scene_checks():
     """A v2 scene file draws through the v1 renderers: aliases, both group forms, ordered messages."""
-    print("== scene ==")
     flow = os.path.join(WORK, "scene-flow.json")
     with open(flow, "w", encoding="utf-8") as f:
         json.dump({"version": 2, "preset": "flow", "title": "Gate",
@@ -1079,7 +936,7 @@ def scene_checks():
     rc, out = run("flow", flow, "-o", os.path.join(WORK, "scene-flow.svg"))
     v = json.loads(out) if rc == 0 else {}
     check("a v2 flow scene draws, with labels as names and both group forms merged",
-          v.get("layout", [])[:1] == ["row 1: Push"] and "frame Gate: Risky?, Review" in v.get("layout", []), out[-300:])
+          v.get("layout", [])[:1] == ["rows 1-3: Push / Risky? (decision) / Review"] and "frame Gate: Risky?, Review" in v.get("layout", []), out[-300:])
     seq = os.path.join(WORK, "scene-seq.json")
     with open(seq, "w", encoding="utf-8") as f:
         json.dump({"version": 2, "preset": "seq", "nodes": [{"id": "u", "label": "User"}, {"id": "api"}],
@@ -1100,7 +957,6 @@ def scene_checks():
 
 def apply_checks():
     """apply SPEC PATCH writes a patch into a v1 spec or a scene; conflicts are listed, not dropped."""
-    print("== apply ==")
     spec = os.path.join(WORK, "apply-flow.json")
     shutil.copy(os.path.join(HERE, "examples", "flow_decision.json"), spec)
     patch = os.path.join(WORK, "apply-patch.json")
@@ -1132,7 +988,6 @@ def apply_checks():
 def edit_loop_checks():
     """The edit loop: a page's patch is applied, the figure is drawn again at the same path, and the
     verdict and the new page carry what changed since the last drawing."""
-    print("== edit loop ==")
     home = os.path.join(WORK, "edit-loop")
     shutil.rmtree(home, ignore_errors=True)
     os.makedirs(home)
@@ -1184,7 +1039,6 @@ def edit_loop_checks():
 
 def story_checks():
     """story STORY -o OUT.html: one figure, several views, in one page."""
-    print("== story ==")
     out = os.path.join(WORK, "story", "platform.html")
     rc, text = run("story", os.path.join(HERE, "examples", "story_platform.json"), "-o", out)
     v = json.loads(text) if text.strip().startswith("{") else {}
@@ -1211,7 +1065,6 @@ def story_checks():
 
 def style_checks():
     """A spec's stylesheet restyles the drawing; a mistake in it is a validate error with a fix."""
-    print("== style ==")
     spec = os.path.join(WORK, "style-arch.json")
     with open(os.path.join(HERE, "examples", "checkout_platform.json"), encoding="utf-8") as f:
         d = json.load(f)
@@ -1306,5 +1159,25 @@ def style_checks():
     check("export keeps the figure label and caption",
           rc == 0 and open(os.path.join(WORK, "b17-export.svg"), encoding="utf-8").read() == body, out[-200:])
 
+
+SECTIONS = (charts, agent_loop, known_bugs, render_checks, style_checks, outline_checks, story_checks, edit_loop_checks,
+            cli_checks, validate_checks, geo_checks, auto_checks, slop_checks, budget_checks, mcp_checks, scene_checks,
+            apply_checks, layout_checks)  # the longest first, so none of them is left to run alone at the end
+
+
+def main(names):
+    global WORK
+    wanted = [s for s in SECTIONS if not names or s.__name__ in names or s.__name__.removesuffix("_checks") in names]
+    if not wanted:
+        sys.exit("sections: " + " ".join(s.__name__.removesuffix("_checks") for s in SECTIONS))
+    print(f"engine: {' '.join(ENGINE)} (DD_ENTRY={ENTRY})")
+    with tempfile.TemporaryDirectory(prefix="dd-smoke-", ignore_cleanup_errors=True) as WORK:
+        with ThreadPoolExecutor(int(os.environ.get("DD_JOBS") or min(8, os.cpu_count() or 1))) as pool:
+            for done in as_completed([pool.submit(section, s) for s in wanted]):
+                print("\n".join(done.result()), flush=True)
+    print(f"\n{len(PASS)} passed, {len(FAIL)} failed" + (f": {FAIL}" if FAIL else ""))
+    sys.exit(1 if FAIL else 0)
+
+
 if __name__ == "__main__":
-    main()
+    main(sys.argv[1:])

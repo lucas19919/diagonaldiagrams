@@ -49,6 +49,8 @@ def main(argv=None):
         cmd = e["argv"][0]
         if cmd not in KINDS + ("mermaid",):
             continue
+        if "mindmap" in e["tags"]:  # a chart: it has no scene
+            continue
         spec = load_spec(os.path.join(REPO, e["argv"][1]))
         kind = cmd
         if cmd == "mermaid":
@@ -74,8 +76,9 @@ def main(argv=None):
         sys.path.insert(0, os.path.join(REPO, "tests", "fuzz"))
         import gen
         for i in range(args.fuzz):
-            kind = ("flow", "arch")[i % 2]
-            spec = gen.make(kind, i, 4 + i % 9)  # up to 12 nodes keeps the redraw loops short
+            made = ("flow", "arch", "flow+", "arch+", "chain")[i % 5]
+            kind = gen.COMMAND.get(made, made)
+            spec = gen.make(made, i, 4 + i % 9)
             src = os.path.join(out, f"fuzz{i}.json")
             with open(src, "w", encoding="utf-8") as f:
                 json.dump(spec, f)

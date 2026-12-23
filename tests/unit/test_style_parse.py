@@ -62,9 +62,9 @@ class Lengths(unittest.TestCase):
             parse.length("wide")
 
     def test_one_to_four_values(self):
-        self.assertEqual(parse.box4("8"), (8, 8, 8, 8))
-        self.assertEqual(parse.box4("8 12"), (8, 12, 8, 12))
-        self.assertEqual(parse.box4("8 12 4"), (8, 12, 4, 12))
+        self.assertEqual(parse.radius("8"), (8, 8, 8, 8))
+        self.assertEqual(parse.radius("8 12"), (8, 12, 8, 12))
+        self.assertEqual(parse.radius("8 12 4"), (8, 12, 4, 12))
         self.assertEqual(parse.radius("1 2 3 4"), (1, 2, 3, 4))
         with self.assertRaises(SpecError):
             parse.radius("1 2 3 4 5")
@@ -98,7 +98,7 @@ class Shorthands(unittest.TestCase):
 
 class Properties(unittest.TestCase):
     def test_known_properties_read_their_kind(self):
-        self.assertEqual(parse.value("border-style", "Dashed"), "dashed")
+        self.assertEqual(parse.value("overflow", "Shrink"), "shrink")
         self.assertEqual(parse.value("stroke-width", "2px"), 2.0)
         self.assertEqual(parse.value("fill", "accent", TOK).css, "#eb6c36")
         self.assertEqual(parse.value("stroke-dasharray", "4 2"), [4.0, 2.0])
@@ -110,15 +110,15 @@ class Properties(unittest.TestCase):
             parse.value("border-tpo", "1px solid red")
         self.assertIn("did you mean 'border-top'", cm.exception.msg)
         with self.assertRaises(SpecError) as cm:
-            parse.value("border-style", "dashd")
-        self.assertIn("did you mean 'dashed'", cm.exception.msg)
+            parse.value("overflow", "shrnk")
+        self.assertIn("did you mean 'shrink'", cm.exception.msg)
         self.assertEqual(cm.exception.code, "bad-style")
 
-    def test_design_property_table_is_covered(self):
-        for prop in ("shape", "padding", "background", "border-left", "border-radius", "box-shadow", "glow", "pattern",
-                     "sketch", "font-family", "max-lines", "overflow", "label-position", "marker-end", "router",
-                     "corner-radius", "icon-color", "title-align", "legend-position"):
-            self.assertIn(prop, parse.PROPERTIES, prop)
+    def test_a_property_nothing_draws_is_an_error(self):
+        for prop in ("padding", "sketch", "text-align", "marker-end", "router", "icon-color", "legend-position"):
+            with self.assertRaises(SpecError) as cm:
+                parse.value(prop, "4")
+            self.assertIn("box-shadow", cm.exception.fix)  # the fix lists the ones that do
 
 
 if __name__ == "__main__":

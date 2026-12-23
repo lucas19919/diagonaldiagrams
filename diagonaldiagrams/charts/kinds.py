@@ -1,2800 +1,1092 @@
-"""The `chart <kind>` renderers."""
+"""The `chart <kind>` renderers. Each takes opt (render.render_chart) and returns (svg, width, height, count)."""
+import math
+from types import SimpleNamespace
 from ..errors import SpecError
-from .._draw import arrow_label, axis_ticks, fmt_tick, markers, nice_ticks
-from .._text import esc
-from .._theme import FONT, _hit, series_palette
-from ..charts._base import (
-    _annulus, _axes, _begin, _cap, _cat_labels, _col, _domain, _done, _dot, _draw_links, _f, _fig_open,
-    _floats, _focals, _foot, _groups, _heat_color, _hh, _layers_of, _leaf_pos, _legend, _linked, _need,
-    _ninv, _open_budget, _ordered, _paint_boxes, _parse_date, _partition, _quartiles, _ramp, _short,
-    _tree_from, _tree_index, _when, _with_ids,
+from .._data import date_ticks, no_repeats, number, say_date
+from .._draw import _tail, arrow_label, assign_ports, fmt_value, markers, port_on, route_edge, tick_labels
+from .._text import _text_w, _wrap_px, esc
+from ..geo import check_places, map_close, map_open, shape
+from ._base import (
+    FIXED, base, begin, cap, colors, dot, finish, fit, gutter, heat, hit, line, objects, ordered, path, quartiles, ramp, rect,
+    refuse, room, scale, spread, table, text, ticks_for, trail, tree_of, x_axis, y_axis,
 )
-from ..geo import _clip_poly, _map_finish, _map_stage
 
 
-def _c_bubble(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("y", opt["y"]), ("size", opt["size"])])
-    gc = _col(rows, opt["group"], "group")
-    pts = []
+# --- points and lines ---
+
+def _c_bubble(opt):
+    rows = table(opt)
+    refuse(rows, lambda r: r["size"] < 0, "a size below 0", "size is an area: use 0 or more, or color in a scatter --group")
+    cap(opt, len(rows), "points")
+    names = ordered(r["group"] or "" for r in rows)
+    cap(opt, len(names), "groups")
+    color = colors(opt, names)
+    c = opt["cols"]
+    f = begin(opt, 320, xaxis=True, xname=c["x"], yname=c["y"], key=[(color[n], n or "no group") for n in names] if len(names) > 1 else ())
+    y = y_axis(f, ticks_for([r["y"] for r in rows], spare=True))
+    x = x_axis(f, [r["x"] for r in rows])
+    most = max(r["size"] for r in rows) or 1
+    for r in sorted(rows, key=lambda r: -r["size"]):  # the small ones on top
+        lit = hit(f, r["group"], r["_row"][c["x"]])
+        if lit or opt["markers"]:
+            col = f.t["accent"] if lit else color[r["group"] or ""]
+            f.parts.append(f'<circle cx="{x(r["x"]):.1f}" cy="{y(r["y"]):.1f}" r="{max(1, 22 * (r["size"] / most) ** 0.5):.2f}" '
+                           f'fill="{col}" fill-opacity="0.8" stroke="{f.t["card"]}" stroke-width="1"/>')
+    return finish(f, len(rows), f"largest dot: {c['size']} {fmt_value(most)}")
+
+
+def _c_step(opt):
+    rows = table(opt)
+    no_repeats(rows, lambda r: (r["group"] or "", str(r["_row"][opt["cols"]["x"]])), "x")
+    names = ordered(r["group"] or "" for r in rows)
+    cap(opt, len(names), "series")
+    color = colors(opt, names)
+    c = opt["cols"]
+    f = begin(opt, 300, xaxis=True, xname=c["x"], yname=c["y"], key=[(color[n], n or "no group") for n in names] if len(names) > 1 else ())
+    y = y_axis(f, ticks_for([r["y"] for r in rows]))
+    x = x_axis(f, [r["x"] for r in rows], "x" in opt["dated"])
+    for n in names:
+        pts = sorted((r["x"], r["y"], r["_row"][c["x"]]) for r in rows if (r["group"] or "") == n)
+        path(f, f"M {x(pts[0][0]):.1f} {y(pts[0][1]):.1f} " + " ".join(f"H {x(a):.1f} V {y(b):.1f}" for a, b, _ in pts[1:]), color[n])
+        for a, b, raw in pts:
+            dot(f, x(a), y(b), 3.2, color[n], hit(f, raw))
+    return finish(f, len(rows))
+
+
+def _c_slope(opt):
+    rows = table(opt)
+    no_repeats(rows, lambda r: r["cat"], "line")
+    cap(opt, len(rows), "lines")
+    color = colors(opt, [r["cat"] for r in rows])
+    ends = [[f"{r['cat']}  {fmt_value(r['a'])}" for r in rows], [fmt_value(r["b"]) for r in rows]]
+    left = gutter(ends[0])
+    f = begin(opt, max(260, 20 * len(rows)), left=left, right=left, yname=" ", extra=14, least=max(140, 20 * len(rows)))
+    ticks = ticks_for([v for r in rows for v in (r["a"], r["b"])])
+    y = scale(ticks[0], ticks[-1], f.oy + f.ph, f.oy)
+    xs = (f.ox, f.ox + f.pw)
+    for x, name in zip(xs, "ab"):
+        line(f, x, f.oy, x, f.oy + f.ph, "rule")
+        text(f, x, f.oy - 10, opt["cols"][name], 11, "muted", "middle")
     for r in rows:
-        try:
-            pts.append((r, _f(r, c["x"]), _f(r, c["y"]), _f(r, c["size"])))
-        except (TypeError, ValueError):
-            continue
-    if not pts:
-        raise SpecError("bubble needs numeric x, y, and size")
-    _cap(None, len(pts), 400, "points", opt["unbounded"])
-    names = _ordered(str(r.get(gc) or "") for r, *_ in pts) if gc else [""]
-    _cap(None, len(names), 8, "groups", opt["unbounded"])
-    pal = series_palette(opt["t"])
-    color = {name: (opt["t"]["link"] if len(names) == 1 else pal[i % len(pal)]) for i, name in enumerate(names)}
-    xs = [p[1] for p in pts]
-    ys = [p[2] for p in pts]
-    ss = [max(0.0, p[3]) for p in pts]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 320, bottom=78 if gc else 56)
-    xt, yt = nice_ticks(*_domain(xs, floor0=min(xs) >= 0)), nice_ticks(*_domain(ys, floor0=min(ys) >= 0))
-    X, Y = _axes(parts, t, ox, oy, pw, ph, xt, yt, opt["grid"])
-    smax = max(ss) or 1
-    for r, x, y, s in pts:
-        name = str(r.get(gc) or "") if gc else ""
-        hit = _hit(opt["highlights"], name, r.get(c["x"]))
-        rad = 5 + 16 * (max(s, 0) / smax) ** 0.5
-        _dot(parts, t, X(x), Y(y), rad, color[name], opt["markers"], hit)
-    if gc and len(names) > 1:
-        _legend(parts, t, [(color[n], n or "series") for n in names], ox, H - 36)
-    return _done(parts, opt, W, H, len(pts))
+        line(f, xs[0], y(r["a"]), xs[1], y(r["b"]), color[r["cat"]], 1.8)
+        for x, v in zip(xs, (r["a"], r["b"])):
+            dot(f, x, y(v), 3.4, color[r["cat"]])
+    for x, name, labels, dx in zip(xs, "ab", ends, (-1, 1)):
+        at = [y(r[name]) for r in rows]
+        for r, y0, y1, lab in zip(rows, at, spread(at, 14), labels):
+            if abs(y1 - y0) > 5:
+                line(f, x + dx * 5, y0, x + dx * 11, y1, "soft", 0.8)
+            text(f, x + dx * 13, y1 + 4, fit(f, lab, left - 20, 11), 11, "ink", "end" if dx < 0 else "start")
+    return finish(f, len(rows))
 
 
-def _c_beeswarm(spec, rows, opt):
-    import math
-    c = _need(rows, [("cat", opt["x"] or opt["label"]), ("val", opt["val"] or opt["y"])])
-    packed = []
-    for r, v in _floats(rows, c["val"]):
-        packed.append((str(r.get(c["cat"]) or ""), v))
-    _cap(None, len(packed), 300, "dots", opt["unbounded"])
-    cats = _ordered(p[0] for p in packed)
-    vals = [p[1] for p in packed]
-    rotate = len(cats) > 6
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 320, bottom=78 if rotate else 56)
-    yt = nice_ticks(*_domain(vals))
-    span = (yt[-1] - yt[0]) or 1
-    slot = pw / max(len(cats), 1)
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / span * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in yt:
-        y = Y(v)
+def _c_bump(opt):
+    rows = table(opt)
+    refuse(rows, lambda r: r["rank"] < 1 or r["rank"] != int(r["rank"]), "a rank that is no whole number from 1 up", "rank 1 is the top")
+    no_repeats(rows, lambda r: (r["x"], r["name"]), "rank of")
+    names, xs = ordered(r["name"] for r in rows), ordered(r["x"] for r in rows)
+    cap(opt, len(names), "names")
+    color = colors(opt, names)
+    f = begin(opt, 300, left=60, right=gutter(names), cats=xs, yname=opt["cols"]["rank"])
+    lo, hi = min(r["rank"] for r in rows), max(r["rank"] for r in rows)
+    y = scale(lo, hi, f.oy + 8, f.oy + f.ph - 8) if hi > lo else lambda v: f.oy + f.ph / 2
+    every = max(1, math.ceil((hi - lo) / 12))
+    for v in range(int(lo), int(hi) + 1, every):
         if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    centers = []
-    for i, cat in enumerate(cats):
-        cx = ox + (i + 0.5) * slot
-        centers.append(cx)
-        here = [(v, Y(v)) for name, v in packed if name == cat]
-        placed = []
-        for v, y in here:
-            x, sign, step = cx, 1, 0
-            for _try in range(30):
-                if not any(math.hypot(x - px, y - py) < 11 for px, py in placed):
-                    break
-                step += 1
-                x = cx + (step // 2 + 1) * 6 * (1 if step % 2 else -1)
-            x = min(ox + pw - 8, max(ox + 8, x))
-            placed.append((x, y))
-            _dot(parts, t, x, y, 4.5, t["link"], opt["markers"], _hit(opt["highlights"], cat))
-    _cat_labels(parts, t, cats, centers, oy + ph + 16, rotate)
-    return _done(parts, opt, W, H, len(packed))
+            line(f, f.ox, y(v), f.ox + f.pw, y(v), "rule")
+        text(f, f.ox - 8, y(v) + 3, v, 10, "muted", "end")
+    at = dict(zip(xs, f.xs))
+    last = []
+    for n in names:
+        pts = sorted((at[r["x"]], y(r["rank"])) for r in rows if r["name"] == n)
+        path(f, trail(pts), color[n])
+        for px, py in pts:
+            dot(f, px, py, 4, color[n])
+        last.append(pts[-1])
+    for n, (px, py), y1 in zip(names, last, spread([p[1] for p in last], 14)):
+        text(f, f.ox + f.pw + 4, y1 + 4, fit(f, n, f.W - f.ox - f.pw - 12, 11), 11, color[n])
+    return finish(f, len(rows))
 
 
-def _c_step(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("y", opt["y"])])
-    gc = _col(rows, opt["group"], "group")
-    series = {}
+def _c_quadrant(opt):
+    rows = table(opt)
+    cap(opt, len(rows), "points")
+    c = opt["cols"]
+    f = begin(opt, 320, xaxis=True, xname=c["x"], yname=c["y"])
+    xs, ys = [r["x"] for r in rows], [r["y"] for r in rows]
+    y = y_axis(f, ticks_for(ys, spare=True))
+    x = x_axis(f, xs)
+    mx, my = quartiles(xs)[1], quartiles(ys)[1]
+    line(f, x(mx), f.oy, x(mx), f.oy + f.ph, "soft", 1.2, ' stroke-dasharray="4 3"')
+    line(f, f.ox, y(my), f.ox + f.pw, y(my), "soft", 1.2, ' stroke-dasharray="4 3"')
+    taken = [(x(r["x"]) - 5, y(r["y"]) - 5, x(r["x"]) + 5, y(r["y"]) + 5) for r in rows]
+    taken += [(x(mx) - 1, f.oy, x(mx) + 1, f.oy + f.ph), (f.ox, y(my) - 1, f.ox + f.pw, y(my) + 1)]
     for r in rows:
-        try:
-            series.setdefault(str(r.get(gc) or "") if gc else "", []).append((_f(r, c["x"]), _f(r, c["y"])))
-        except (TypeError, ValueError):
-            continue
-    if not series:
-        raise SpecError("step needs numeric x and y")
-    names = _ordered(series)
-    _cap(None, len(names), 6, "series", opt["unbounded"])
-    pal = series_palette(opt["t"])
-    xs = [p[0] for pts in series.values() for p in pts]
-    ys = [p[1] for pts in series.values() for p in pts]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=72 if len(names) > 1 else 52)
-    X, Y = _axes(parts, t, ox, oy, pw, ph, nice_ticks(*_domain(xs)), nice_ticks(*_domain(ys)), opt["grid"])
-    for i, name in enumerate(names):
-        pts = sorted(series[name])
-        col = t["link"] if len(names) == 1 else pal[i % len(pal)]
-        d = [f"M {X(pts[0][0]):.1f} {Y(pts[0][1]):.1f}"]
-        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
-            d.append(f"H {X(x1):.1f} V {Y(y1):.1f}")
-        parts.append(f'<path d="{" ".join(d)}" fill="none" stroke="{col}" stroke-width="1.8"/>')
-        if opt["markers"] or _hit(opt["highlights"], name):
-            for x, y in pts:
-                _dot(parts, t, X(x), Y(y), 3.2, col, opt["markers"], _hit(opt["highlights"], name, x))
-    if len(names) > 1:
-        _legend(parts, t, [(pal[i % len(pal)], n or "series") for i, n in enumerate(names)], ox, H - 34)
-    return _done(parts, opt, W, H, sum(len(v) for v in series.values()))
+        dot(f, x(r["x"]), y(r["y"]), 4.2, "link", hit(f, r["label"]))
+        if r["label"]:
+            _tag(f, x(r["x"]), y(r["y"]), r["label"], taken)
+    return finish(f, len(rows), f"dashed: the medians, {fmt_value(mx)} and {fmt_value(my)}")
 
 
-def _c_slope(spec, rows, opt):
-    c = _need(rows, [("cat", opt["label"] or opt["x"]), ("a", opt["a"]), ("b", opt["b"])])
-    items = []
+def _tag(f, x, y, s, taken):
+    """Write s beside a dot where it touches no other dot or name. With no such place it counts as cut."""
+    w = _text_w(s, 10)
+    for tx, ty, anchor in ((x + 8, y + 4, "start"), (x - 8, y + 4, "end"), (x, y - 9, "middle"), (x, y + 16, "middle"),
+                           (x + 7, y - 7, "start"), (x + 7, y + 14, "start"), (x - 7, y - 7, "end"), (x - 7, y + 14, "end")):
+        x0 = tx - (w if anchor == "end" else w / 2 if anchor == "middle" else 0)
+        b = (x0, ty - 9, x0 + w, ty + 2)
+        if b[0] > f.ox and b[2] < f.W - 6 and b[1] > f.oy - 4 and b[3] < f.oy + f.ph and not any(
+                b[0] < o[2] and o[0] < b[2] and b[1] < o[3] and o[1] < b[3] for o in taken):
+            taken.append(b)
+            text(f, tx, ty, s, 10, "ink", anchor)
+            return
+    f.cut.append(s)
+
+
+def _c_qq(opt):
+    vals = sorted(r["val"] for r in table(opt))
+    cap(opt, len(vals), "points")
+    if len(vals) < 3:
+        raise SpecError(f"qq needs 3 values or more, got {len(vals)}", "add rows")
+    from statistics import NormalDist
+    z = [NormalDist().inv_cdf((i + 0.5) / len(vals)) for i in range(len(vals))]
+    f = begin(opt, 320, xaxis=True, xname="normal quantile", yname=opt["cols"]["val"])
+    y = y_axis(f, ticks_for(vals))
+    x = x_axis(f, z)
+    q1, _, q3 = quartiles(vals)
+    slope = (q3 - q1) / (2 * NormalDist().inv_cdf(0.75))
+    mid = (q1 + q3) / 2
+    ends = [(v, mid + slope * v) for v in (z[0], z[-1])]
+    f.parts.append(f'<clipPath id="qq"><rect x="{f.ox}" y="{f.oy}" width="{f.pw}" height="{f.ph}"/></clipPath>')
+    path(f, trail([(x(a), y(b)) for a, b in ends]), "accent", 1.2, extra=' clip-path="url(#qq)"')
+    for a, b in zip(z, vals):
+        dot(f, x(a), y(b), 3.2, "link")
+    return finish(f, len(vals), "line through the quartiles")
+
+
+# --- bars ---
+
+def _c_stack(opt):
+    rows = table(opt)
+    no_repeats(rows, lambda r: (r["cat"], r["group"]), "bar")
+    cats, groups = ordered(r["cat"] for r in rows), ordered(r["group"] for r in rows)
+    cap(opt, len(cats), "categories")
+    cap(opt, len(groups), "groups")
+    color = colors(opt, groups)
+    f = begin(opt, 300, cats=cats, yname=opt["cols"]["val"], key=[(color[g], g) for g in groups])
+    ends = {c: [sum(max(r["val"], 0) for r in rows if r["cat"] == c), sum(min(r["val"], 0) for r in rows if r["cat"] == c)] for c in cats}
+    y = y_axis(f, ticks_for([v for e in ends.values() for v in e], zero=True, spare=True))
+    bw = min(46, f.pw / len(cats) * 0.62)
+    for c, x in zip(cats, f.xs):
+        tops = [0, 0]
+        for r in sorted((r for r in rows if r["cat"] == c), key=lambda r: groups.index(r["group"])):
+            side = r["val"] < 0
+            a, tops[side] = tops[side], tops[side] + r["val"]
+            col = f.t["accent"] if hit(f, c) else color[r["group"]]
+            rect(f, x - bw / 2, y(max(a, tops[side])), bw, abs(y(a) - y(tops[side])), col, "paper", 0.8)
+        if opt["markers"] and not tops[1]:
+            text(f, x, y(tops[0]) - 5, fmt_value(tops[0]), 10, "muted", "middle")
+    base(f, y(0))
+    return finish(f, len(rows))
+
+
+def _c_waterfall(opt):
+    rows = table(opt)
+    cap(opt, len(rows), "steps")
+    at, bars = 0.0, []
     for r in rows:
-        try:
-            items.append((str(r.get(c["cat"]) or ""), _f(r, c["a"]), _f(r, c["b"])))
-        except (TypeError, ValueError):
-            continue
-    if not items:
-        raise SpecError("slope needs cat, a, and b")
-    _cap(None, len(items), 16, "lines", opt["unbounded"])
-    vals = [v for _, a, b in items for v in (a, b)]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(280, 36 + len(items) * 8), ox=120, right=130)
-    lo, hi = _domain(vals, floor0=min(vals) >= 0)
-    yt = nice_ticks(lo, hi)
-    span = (yt[-1] - yt[0]) or 1
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / span * ph
-
-    x1, x2 = ox + 10, ox + pw - 10
-    for lab, anchor, x in (("A", "end", x1 - 8), ("B", "start", x2 + 8)):
-        parts.append(
-            f'<text x="{x}" y="{oy - 6}" font-size="11" font-family="{FONT}" fill="{t["muted"]}" text-anchor="{anchor}">{lab}</text>')
-    for v in yt:
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{x1}" y1="{y:.1f}" x2="{x2}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-    pal = series_palette(t)
-    for i, (name, a, b) in enumerate(items):
-        col = t["accent"] if _hit(opt["highlights"], name) else (t["link"] if len(items) == 1 else pal[i % len(pal)])
-        parts.append(
-            f'<line x1="{x1}" y1="{Y(a):.1f}" x2="{x2}" y2="{Y(b):.1f}" stroke="{col}" stroke-width="1.6"/>')
-        if opt["markers"] or _hit(opt["highlights"], name):
-            _dot(parts, t, x1, Y(a), 3.4, col, True, False)
-            _dot(parts, t, x2, Y(b), 3.4, col, True, False)
-        parts.append(
-            f'<text x="{x1 - 10}" y="{Y(a) + 3:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="end">{esc(_short(name, 16))}</text>')
+        whole = r["cat"].lower() in ("total", "net", "end")
+        if whole and abs(r["val"] - at) > 1e-6 * max(1, abs(at)):
+            opt["warn"].append({"msg": f"{r['cat']} is {fmt_value(r['val'])} but the steps before it add up to {fmt_value(at)}",
+                                "fix": "correct the total, or add the missing step"})
+        bars.append((r, 0.0, r["val"], True) if whole else (r, at, at + r["val"], False))
+        at = bars[-1][2]
+    f = begin(opt, 300, cats=[r["cat"] for r in rows], yname=opt["cols"]["val"])
+    y = y_axis(f, ticks_for([v for b in bars for v in b[1:3]], zero=True, spare=True))
+    bw = min(42, f.pw / len(rows) * 0.62)
+    for i, (r, a, b, whole) in enumerate(bars):
+        x = f.xs[i]
+        col = "accent" if hit(f, r["cat"]) or (not whole and b < a) else "ink" if whole else "link"
+        rect(f, x - bw / 2, y(max(a, b)), bw, abs(y(a) - y(b)), col)
+        if i:
+            level = bars[i - 1][2]
+            line(f, f.xs[i - 1] + bw / 2, y(level), x - bw / 2, y(level), "soft", 1, ' stroke-dasharray="3 3"')
         if opt["markers"]:
-            parts.append(
-                f'<text x="{x2 + 10}" y="{Y(b) + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}">{fmt_tick(b)}</text>')
-    return _done(parts, opt, W, H, len(items))
+            text(f, x, y(max(a, b)) - 5, ("" if whole or r["val"] < 0 else "+") + fmt_value(r["val"]), 10, "muted", "middle")
+    base(f, y(0))
+    return finish(f, len(rows))
 
 
-def _c_bump(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("name", opt["label"]), ("rank", opt["y"] or opt["val"])])
-    series = {}
-    order = []
-    for r in rows:
-        try:
-            name = str(r.get(c["name"]) or "")
-            series.setdefault(name, []).append((str(r.get(c["x"]) or ""), _f(r, c["rank"])))
-            if str(r.get(c["x"]) or "") not in order:
-                order.append(str(r.get(c["x"]) or ""))
-        except (TypeError, ValueError):
-            continue
-    if not series:
-        raise SpecError("bump needs x, name, and rank")
-    _cap(None, len(series), 8, "names", opt["unbounded"])
-    ranks = [p[1] for pts in series.values() for p in pts]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=72)
-    top, bot = min(ranks), max(ranks)
-    span = (bot - top) or 1
-
-    def Y(v):
-        return oy + (v - top) / span * ph
-
-    xs = [ox + (i + 0.5) * pw / max(len(order), 1) for i in range(len(order))]
-    pal = series_palette(t)
-    names = list(series)
-    for i, name in enumerate(names):
-        col = t["accent"] if _hit(opt["highlights"], name) else pal[i % len(pal)]
-        pts = sorted(series[name], key=lambda p: order.index(p[0]) if p[0] in order else 0)
-        d = " ".join(f'{"M" if j == 0 else "L"} {xs[order.index(x)]:.1f} {Y(rk):.1f}' for j, (x, rk) in enumerate(pts) if x in order)
-        if d:
-            parts.append(f'<path d="{d}" fill="none" stroke="{col}" stroke-width="1.7"/>')
-        if opt["markers"] or _hit(opt["highlights"], name):
-            for x, rk in pts:
-                if x in order:
-                    _dot(parts, t, xs[order.index(x)], Y(rk), 3.5, col, True, _hit(opt["highlights"], name))
-    _cat_labels(parts, t, order, xs, oy + ph + 18, len(order) > 6)
-    _legend(parts, t, [(pal[i % len(pal)], n) for i, n in enumerate(names)], ox, H - 34)
-    return _done(parts, opt, W, H, len(series))
-
-
-def _c_ridgeline(spec, rows, opt):
-    import math
-    c = _need(rows, [("group", opt["group"]), ("val", opt["val"] or opt["y"])])
-    groups = _groups(rows, c["group"])
-    names = _ordered(groups)
-    _cap(None, len(names), 8, "groups", opt["unbounded"])
-    vals = []
-    for name in names:
-        vals.extend(v for _, v in _floats(groups[name], c["val"]))
+def _c_histogram(opt):
+    vals = [r["val"] for r in table(opt)]
+    from .._draw import nice_ticks
     lo, hi = min(vals), max(vals)
     if lo == hi:
-        hi = lo + 1
-    k = max(5, min(16, int(math.ceil(math.log2(max(len(vals), 2)) + 1))))
-    edges = [lo + (hi - lo) * i / k for i in range(k + 1)]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(280, 36 * len(names) + 40))
-    band = ph / max(len(names), 1)
-    pal = series_palette(t)
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for i, name in enumerate(names):
-        counts = [0] * k
-        for _, v in _floats(groups[name], c["val"]):
-            idx = min(k - 1, int((v - lo) / (hi - lo) * k))
-            counts[idx] += 1
-        peak = max(counts) or 1
-        base = oy + (i + 1) * band - 8
-        col = t["accent"] if _hit(opt["highlights"], name) else pal[i % len(pal)]
-        d = [f"M {ox:.1f} {base:.1f}"]
-        for j, count in enumerate(counts):
-            x0 = ox + j * pw / k
-            x1 = ox + (j + 1) * pw / k
-            y = base - (count / peak) * (band - 16)
-            d.append(f"L {x0:.1f} {y:.1f} L {x1:.1f} {y:.1f}")
-        d.append(f"L {ox + pw:.1f} {base:.1f} Z")
-        parts.append(f'<path d="{" ".join(d)}" fill="{col}" fill-opacity="0.35" stroke="{col}" stroke-width="1.2"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{base:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="end">{esc(_short(name, 14))}</text>')
-    parts.append(
-        f'<text x="{ox}" y="{oy + ph + 16}" font-size="10" font-family="{FONT}" fill="{t["muted"]}">{fmt_tick(lo)}</text>')
-    parts.append(
-        f'<text x="{ox + pw}" y="{oy + ph + 16}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(hi)}</text>')
-    return _done(parts, opt, W, H, len(vals), "value along the ridge")
-
-
-def _c_stack(spec, rows, opt):
-    c = _need(rows, [("cat", opt["x"] or opt["label"]), ("group", opt["group"]), ("val", opt["val"] or opt["y"])])
-    cats, groups = [], []
-    cell = {}
-    for r in rows:
-        try:
-            cat, grp, val = str(r.get(c["cat"]) or ""), str(r.get(c["group"]) or ""), _f(r, c["val"])
-        except (TypeError, ValueError):
-            continue
-        if cat not in cats:
-            cats.append(cat)
-        if grp not in groups:
-            groups.append(grp)
-        cell[(cat, grp)] = cell.get((cat, grp), 0) + val
-    if not cats:
-        raise SpecError("stack needs cat, group, and val")
-    _cap(None, len(cats), 12, "categories", opt["unbounded"])
-    _cap(None, len(groups), 8, "groups", opt["unbounded"])
-    totals = []
-    for cat in cats:
-        pos = sum(v for g in groups for v in [cell.get((cat, g), 0)] if v > 0)
-        neg = sum(v for g in groups for v in [cell.get((cat, g), 0)] if v < 0)
-        totals.extend((pos, neg))
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=78)
-    yt = axis_ticks(*_domain(totals, floor0=min(totals) >= 0))
-    span = (yt[-1] - yt[0]) or 1
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / span * ph
-
-    slot = pw / len(cats)
-    bw = min(46, slot * 0.62)
-    pal = series_palette(t)
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox}" y1="{Y(0):.1f}" x2="{ox + pw}" y2="{Y(0):.1f}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in yt:
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    centers = []
-    for i, cat in enumerate(cats):
-        cx = ox + (i + 0.5) * slot
-        centers.append(cx)
-        pos = neg = 0.0
-        hit = _hit(opt["highlights"], cat)
-        for j, grp in enumerate(groups):
-            val = cell.get((cat, grp), 0)
-            if val == 0:
-                continue
-            y0 = pos if val > 0 else neg
-            y1 = y0 + val
-            if val > 0:
-                pos = y1
-            else:
-                neg = y1
-            top, bot = Y(max(y0, y1)), Y(min(y0, y1))
-            col = t["accent"] if hit else pal[j % len(pal)]
-            parts.append(
-                f'<rect x="{cx - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" height="{max(1, bot - top):.1f}" fill="{col}"/>')
-    _cat_labels(parts, t, cats, centers, oy + ph + 16, len(cats) > 6)
-    _legend(parts, t, [(pal[i % len(pal)], g) for i, g in enumerate(groups)], ox, H - 34)
-    return _done(parts, opt, W, H, len(cats))
-
-
-def _c_dumbbell(spec, rows, opt):
-    c = _need(rows, [("cat", opt["label"] or opt["x"]), ("a", opt["a"] or opt["lo"]), ("b", opt["b"] or opt["hi"])])
-    items = []
-    for r in rows:
-        try:
-            items.append((str(r.get(c["cat"]) or ""), _f(r, c["a"]), _f(r, c["b"])))
-        except (TypeError, ValueError):
-            continue
-    if not items:
-        raise SpecError("dumbbell needs cat, a, and b")
-    _cap(None, len(items), 16, "rows", opt["unbounded"])
-    vals = [v for _, a, b in items for v in (a, b)]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(240, len(items) * 32), ox=130, right=36)
-    xt = nice_ticks(*_domain(vals))
-    span = (xt[-1] - xt[0]) or 1
-
-    def X(v):
-        return ox + (v - xt[0]) / span * pw
-
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in xt:
-        x = X(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{x:.1f}" y1="{oy}" x2="{x:.1f}" y2="{oy + ph}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{oy + ph + 16}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{fmt_tick(v)}</text>')
-    for i, (name, a, b) in enumerate(items):
-        y = oy + (i + 0.5) * ph / len(items)
-        hit = _hit(opt["highlights"], name)
-        col = t["accent"] if hit else t["link"]
-        parts.append(f'<line x1="{X(a):.1f}" y1="{y:.1f}" x2="{X(b):.1f}" y2="{y:.1f}" stroke="{col}" stroke-width="1.6"/>')
-        _dot(parts, t, X(a), y, 4.5, t["muted"], opt["markers"] or hit, False)
-        _dot(parts, t, X(b), y, 4.5, col, opt["markers"] or hit, hit)
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="end">{esc(_short(name, 16))}</text>')
-    return _done(parts, opt, W, H, len(items))
-
-
-def _c_waterfall(spec, rows, opt):
-    c = _need(rows, [("cat", opt["x"] or opt["label"]), ("val", opt["val"] or opt["y"])])
-    items = []
-    for r in rows:
-        try:
-            items.append((str(r.get(c["cat"]) or ""), _f(r, c["val"])))
-        except (TypeError, ValueError):
-            continue
-    if not items:
-        raise SpecError("waterfall needs cat and val")
-    _cap(None, len(items), 16, "steps", opt["unbounded"])
-    running = 0.0
-    spans = []
-    for name, val in items:
-        if name.strip().lower() in ("total", "net", "end"):
-            spans.append((name, 0.0, val, "total"))
-            running = val
-        else:
-            spans.append((name, running, running + val, "up" if val >= 0 else "down"))
-            running += val
-    bounds = [v for _, a, b, _ in spans for v in (a, b)]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=78)
-    yt = axis_ticks(*_domain(bounds))
-    span = (yt[-1] - yt[0]) or 1
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / span * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    zero = Y(0)
-    parts.append(f'<line x1="{ox}" y1="{zero:.1f}" x2="{ox + pw}" y2="{zero:.1f}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in yt:
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    slot = pw / len(spans)
-    bw = min(42, slot * 0.62)
-    prev = None
-    centers = []
-    for i, (name, a, b, kind) in enumerate(spans):
-        cx = ox + (i + 0.5) * slot
-        centers.append(cx)
-        top, bot = Y(max(a, b)), Y(min(a, b))
-        col = t["ink"] if kind == "total" else (t["link"] if kind == "up" else t["accent"])
-        if _hit(opt["highlights"], name):
-            col = t["accent"]
-        parts.append(
-            f'<rect x="{cx - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" height="{max(1, bot - top):.1f}" fill="{col}"/>')
-        if prev is not None and kind != "total":
-            parts.append(
-                f'<line x1="{prev:.1f}" y1="{Y(a):.1f}" x2="{cx - bw / 2:.1f}" y2="{Y(a):.1f}" stroke="{t["soft"]}" stroke-dasharray="3 3"/>')
-        prev = cx + bw / 2
-        if opt["markers"]:
-            parts.append(
-                f'<text x="{cx:.1f}" y="{top - 4:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{fmt_tick(b - a if kind != "total" else b)}</text>')
-    _cat_labels(parts, t, [s[0] for s in spans], centers, oy + ph + 16, len(spans) > 6)
-    return _done(parts, opt, W, H, len(spans))
-
-
-def _hist_edges(vals):
-    import math
-    lo, hi = min(vals), max(vals)
-    if lo == hi:
-        hi = lo + 1
-    k = int(math.ceil(math.log2(len(vals)) + 1))
-    k = max(5, min(20, k))
-    step = (hi - lo) / k
-    return [lo + i * step for i in range(k + 1)], k
-
-
-def _c_histogram(spec, rows, opt):
-    c = _need(rows, [("val", opt["val"] or opt["y"] or opt["x"])])
-    vals = [v for _, v in _floats(rows, c["val"])]
-    _cap(None, len(vals), 400, "values", opt["unbounded"])
-    edges, k = _hist_edges(vals)
+        lo, hi = lo - (abs(lo) or 1) / 2, hi + (abs(hi) or 1) / 2
+    edges = nice_ticks(lo, hi, min(20, max(5, math.ceil(math.log2(len(vals)) + 1))))
+    k, step = len(edges) - 1, edges[1] - edges[0]
     counts = [0] * k
-    span = edges[-1] - edges[0]
     for v in vals:
-        counts[min(k - 1, int((v - edges[0]) / span * k))] += 1
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300)
-    yt = axis_ticks(0, max(counts))
-    yspan = (yt[-1] - yt[0]) or 1
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / yspan * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in yt:
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    bw = pw / k
-    for i, count in enumerate(counts):
-        top = Y(count)
-        parts.append(
-            f'<rect x="{ox + i * bw + 1:.1f}" y="{top:.1f}" width="{bw - 2:.1f}" height="{max(0, oy + ph - top):.1f}" fill="{t["link"]}"/>')
-    for i in (0, k // 2, k):
-        x = ox + i * bw
-        parts.append(
-            f'<text x="{x:.1f}" y="{oy + ph + 16}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{fmt_tick(edges[i])}</text>')
-    return _done(parts, opt, W, H, len(vals), f"{k} bins")
+        counts[min(k - 1, max(0, math.floor((v - edges[0]) / step + 1e-9)))] += 1
+    f = begin(opt, 300, xaxis=True, xname=opt["cols"]["val"], yname="count")
+    ticks = ticks_for([0, max(counts)], zero=True, spare=True)
+    y = y_axis(f, ticks if ticks[1] >= 1 else range(max(counts) + 2))
+    x = scale(edges[0], edges[-1], f.ox, f.ox + f.pw)
+    for a, b, n in zip(edges, edges[1:], counts):
+        rect(f, x(a) + 0.5, y(n), x(b) - x(a) - 1, y(0) - y(n), "link")
+    labels = tick_labels(edges)
+    every = 1 + int(max(_text_w(s, 10) for s in labels) + 8 > f.pw / k)
+    for v, lab in list(zip(edges, labels))[::every]:
+        text(f, x(v), f.oy + f.ph + 16, lab, 10, "muted", "middle")
+    base(f, y(0))
+    return finish(f, len(vals), f"bins of {fmt_value(step)}, each from its left edge up to its right")
 
 
-def _box_stats(vals):
-    q1, med, q3 = _quartiles(vals)
-    iqr = q3 - q1
-    lo_f, hi_f = q1 - 1.5 * iqr, q3 + 1.5 * iqr
-    inside = [v for v in vals if lo_f <= v <= hi_f]
-    whisk_lo = min(inside) if inside else q1
-    whisk_hi = max(inside) if inside else q3
-    outliers = [v for v in vals if v < lo_f or v > hi_f]
-    return q1, med, q3, whisk_lo, whisk_hi, outliers
-
-
-def _c_box(spec, rows, opt):
-    c = _need(rows, [("group", opt["group"] or opt["x"]), ("val", opt["val"] or opt["y"])])
-    groups = _groups(rows, c["group"])
-    names = _ordered(groups)
-    _cap(None, len(names), 8, "groups", opt["unbounded"])
-    stats = []
-    allv = []
-    for name in names:
-        vals = [v for _, v in _floats(groups[name], c["val"])]
-        allv.extend(vals)
-        stats.append((name, vals, _box_stats(vals)))
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=70)
-    yt = nice_ticks(*_domain(allv))
-    span = (yt[-1] - yt[0]) or 1
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / span * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in yt:
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    slot = pw / len(names)
-    centers = []
-    for i, (name, vals, (q1, med, q3, wlo, whi, outs)) in enumerate(stats):
-        cx = ox + (i + 0.5) * slot
-        centers.append(cx)
-        bw = min(36, slot * 0.45)
-        hit = _hit(opt["highlights"], name)
-        col = t["accent"] if hit else t["link"]
-        parts.append(f'<line x1="{cx:.1f}" y1="{Y(wlo):.1f}" x2="{cx:.1f}" y2="{Y(whi):.1f}" stroke="{col}" stroke-width="1.2"/>')
-        parts.append(f'<line x1="{cx - 8:.1f}" y1="{Y(wlo):.1f}" x2="{cx + 8:.1f}" y2="{Y(wlo):.1f}" stroke="{col}"/>')
-        parts.append(f'<line x1="{cx - 8:.1f}" y1="{Y(whi):.1f}" x2="{cx + 8:.1f}" y2="{Y(whi):.1f}" stroke="{col}"/>')
-        top, bot = Y(q3), Y(q1)
-        parts.append(
-            f'<rect x="{cx - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" height="{max(1, bot - top):.1f}" fill="{t["card"]}" stroke="{col}" stroke-width="1.4"/>')
-        parts.append(f'<line x1="{cx - bw / 2:.1f}" y1="{Y(med):.1f}" x2="{cx + bw / 2:.1f}" y2="{Y(med):.1f}" stroke="{col}" stroke-width="1.6"/>')
+def _c_funnel(opt):
+    rows = table(opt)
+    no_repeats(rows, lambda r: r["cat"], "stage")
+    refuse(rows, lambda r: r["val"] < 0, "a stage below 0", "a stage is a count: use 0 or more")
+    cap(opt, len(rows), "stages")
+    first = rows[0]["val"]
+    if first == 0:
+        raise SpecError("the first stage is 0, so nothing can be a share of it", "start with the largest stage")
+    left = gutter([r["cat"] for r in rows], 12)
+    f = begin(opt, len(rows) * 44, left=left, right=130, least=len(rows) * 28)
+    step = f.ph / len(rows)
+    bh = step * 34 / 44
+    most = max(r["val"] for r in rows)
+    for i, r in enumerate(rows):
+        y, w = f.oy + i * step, f.pw * r["val"] / most
+        x = f.ox + (f.pw - w) / 2
+        rect(f, x, y, w, bh, "accent" if hit(f, r["cat"]) else "link")
+        text(f, f.ox - 12, y + bh / 2 + 4, fit(f, r["cat"], left - 20, 12), 12, "ink", "end")
         if opt["markers"]:
-            for v in outs:
-                _dot(parts, t, cx, Y(v), 2.8, col, True, False)
-    _cat_labels(parts, t, names, centers, oy + ph + 16, len(names) > 6)
-    return _done(parts, opt, W, H, sum(len(s[1]) for s in stats))
+            text(f, f.ox + f.pw + 12, y + bh / 2 + 4, f"{fmt_value(r['val'])} · {fmt_value(round(r['val'] / first * 100, 1))}%", 12)
+    return finish(f, len(rows), "share of the first stage")
 
 
-def _c_violin(spec, rows, opt):
-    import math
-    c = _need(rows, [("group", opt["group"] or opt["x"]), ("val", opt["val"] or opt["y"])])
-    groups = _groups(rows, c["group"])
-    names = _ordered(groups)
-    _cap(None, len(names), 8, "groups", opt["unbounded"])
-    series = []
-    allv = []
-    for name in names:
-        vals = [v for _, v in _floats(groups[name], c["val"])]
-        _cap(None, len(vals), 400, "values", opt["unbounded"])
-        allv.extend(vals)
-        series.append((name, vals, _box_stats(vals)))
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=70)
-    yt = nice_ticks(*_domain(allv))
-    span = (yt[-1] - yt[0]) or 1
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / span * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in yt:
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    slot = pw / len(names)
-    half = min(28, slot * 0.38)
-    centers = []
-    for i, (name, vals, (q1, med, q3, wlo, whi, _)) in enumerate(series):
-        cx = ox + (i + 0.5) * slot
-        centers.append(cx)
-        n = len(vals)
-        sd = (sum((v - (sum(vals) / n)) ** 2 for v in vals) / n) ** 0.5 or 1
-        bw = 1.06 * sd * n ** (-0.2)
-        grid = [min(vals) + (max(vals) - min(vals)) * j / 31 for j in range(32)]
-        if grid[0] == grid[-1]:
-            grid = [grid[0] - 1, grid[0] + 1]
-        dens = []
-        for x in grid:
-            s = sum(math.exp(-0.5 * ((x - v) / bw) ** 2) for v in vals)
-            dens.append(s)
-        peak = max(dens) or 1
-        col = t["accent"] if _hit(opt["highlights"], name) else t["link"]
-        right = [f"{cx + half * d / peak:.1f},{Y(x):.1f}" for x, d in zip(grid, dens)]
-        left = [f"{cx - half * d / peak:.1f},{Y(x):.1f}" for x, d in zip(reversed(grid), reversed(dens))]
-        parts.append(f'<polygon points="{" ".join(right + left)}" fill="{col}" fill-opacity="0.22" stroke="{col}" stroke-width="1.2"/>')
-        parts.append(f'<line x1="{cx:.1f}" y1="{Y(wlo):.1f}" x2="{cx:.1f}" y2="{Y(whi):.1f}" stroke="{t["ink"]}" stroke-width="1.2"/>')
-        parts.append(
-            f'<rect x="{cx - 5:.1f}" y="{Y(q3):.1f}" width="10" height="{max(1, Y(q1) - Y(q3)):.1f}" fill="{t["card"]}" stroke="{t["ink"]}"/>')
-        parts.append(f'<line x1="{cx - 5:.1f}" y1="{Y(med):.1f}" x2="{cx + 5:.1f}" y2="{Y(med):.1f}" stroke="{t["ink"]}"/>')
-    _cat_labels(parts, t, names, centers, oy + ph + 16, len(names) > 6)
-    return _done(parts, opt, W, H, sum(len(s[1]) for s in series))
+def _c_combo(opt):
+    rows = table(opt)
+    cap(opt, len(rows), "points")
+    c = opt["cols"]
+    f = begin(opt, 300, right=72, cats=[r["x"] for r in rows], key=[("link", f"{c['bar']} (left)"), ("accent", f"{c['line']} (right)")])
+    y = y_axis(f, ticks_for([r["bar"] for r in rows], zero=True, spare=True))
+    y2 = y_axis(f, ticks_for([r["line"] for r in rows]), right=True)
+    bw = min(28, f.pw / len(rows) * 0.5)
+    for r, x in zip(rows, f.xs):
+        rect(f, x - bw / 2, y(max(r["bar"], 0)), bw, abs(y(r["bar"]) - y(0)), "link")
+    base(f, y(0))
+    path(f, trail([(x, y2(r["line"])) for r, x in zip(rows, f.xs)]), "accent")
+    for r, x in zip(rows, f.xs):
+        dot(f, x, y2(r["line"]), 3.4, "accent", hit(f, r["x"]))
+    return finish(f, len(rows))
 
 
-def _c_strip(spec, rows, opt):
-    c = _need(rows, [("group", opt["group"] or opt["x"]), ("val", opt["val"] or opt["y"])])
-    groups = _groups(rows, c["group"])
-    names = _ordered(groups)
-    _cap(None, len(names), 8, "groups", opt["unbounded"])
-    allv = []
-    series = []
-    for name in names:
-        vals = [v for _, v in _floats(groups[name], c["val"])]
-        _cap(None, len(vals), 400, "dots", opt["unbounded"])
-        allv.extend(vals)
-        series.append((name, vals))
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=70)
-    yt = nice_ticks(*_domain(allv))
-    span = (yt[-1] - yt[0]) or 1
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / span * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in yt:
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    slot = pw / len(names)
-    centers = []
-    for i, (name, vals) in enumerate(series):
-        cx = ox + (i + 0.5) * slot
-        centers.append(cx)
-        hit = _hit(opt["highlights"], name)
-        for j, v in enumerate(vals):
-            jitter = ((j * 17) % 11) - 5
-            _dot(parts, t, cx + jitter, Y(v), 3.4, t["link"], opt["markers"], hit)
-    _cat_labels(parts, t, names, centers, oy + ph + 16, len(names) > 6)
-    return _done(parts, opt, W, H, sum(len(s[1]) for s in series))
+def _c_candle(opt):
+    rows = table(opt)
+    refuse(rows, lambda r: not r["low"] <= min(r["open"], r["close"]) <= max(r["open"], r["close"]) <= r["high"],
+           "open or close outside low to high", "low is the smallest of the four and high the largest")
+    cap(opt, len(rows), "candles")
+    f = begin(opt, 300, cats=[r["x"] for r in rows], key=[("link", "closed up"), ("accent", "closed down")])
+    y = y_axis(f, ticks_for([r[k] for r in rows for k in ("low", "high")]))
+    base(f, f.oy + f.ph)
+    bw = min(14, f.pw / len(rows) * 0.6)
+    for r, x in zip(rows, f.xs):
+        col = "accent" if r["close"] < r["open"] else "link"
+        line(f, x, y(r["high"]), x, y(r["low"]), col, 1.2)
+        top = y(max(r["open"], r["close"]))
+        rect(f, x - bw / 2, top, bw, max(1, y(min(r["open"], r["close"])) - top), col)
+    return finish(f, len(rows))
 
 
-def _shares(rows, cat, val):
-    items = []
-    for r in rows:
-        try:
-            items.append((str(r.get(cat) or ""), _f(r, val)))
-        except (TypeError, ValueError):
-            continue
-    items = [(n, v) for n, v in items if v > 0]
-    if not items:
-        raise SpecError("need a positive value")
-    return items
+# --- rows across ---
+
+def _rows_across(opt, rows, vals, right=36, key=(), zero=False):
+    """A figure with one line per row, its name on the left and a value axis below. Returns f, x and the rows' ys."""
+    names = [r["cat"] for r in rows]
+    left = gutter(names)
+    f = begin(opt, max(120, len(rows) * 30), left=left, right=right, xaxis=True, key=key, least=len(rows) * 22)
+    x = x_axis(f, vals, zero=zero)
+    ys = [f.oy + (i + 0.5) * f.ph / len(rows) for i in range(len(rows))]
+    for y, n in zip(ys, names):
+        text(f, f.ox - 10, y + 4, fit(f, n, left - 18, 11), 11, "ink", "end")
+    return f, x, ys
 
 
-def _c_pie(spec, rows, opt, hole=0):
-    import math
-    c = _need(rows, [("cat", opt["label"] or opt["x"]), ("val", opt["val"] or opt["y"])])
-    items = _shares(rows, c["cat"], c["val"])
-    _cap(None, len(items), 8, "slices", opt["unbounded"])
-    total = sum(v for _, v in items) or 1
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 340, ox=40, right=40, bottom=36)
-    cx, cy, r = W / 2 - 70, oy + ph / 2, min(pw, ph) * 0.38
-    pal = series_palette(t)
-    ang = -math.pi / 2
-    for i, (name, val) in enumerate(items):
-        span = val / total * math.tau
-        col = t["accent"] if _hit(opt["highlights"], name) else pal[i % len(pal)]
-        a1 = ang + span
-        if span >= math.tau - 1e-3:
-            parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{col}"/>')
+def _c_dumbbell(opt):
+    rows = table(opt)
+    no_repeats(rows, lambda r: r["cat"], "row")
+    cap(opt, len(rows), "rows")
+    c = opt["cols"]
+    f, x, ys = _rows_across(opt, rows, [v for r in rows for v in (r["a"], r["b"])], key=[("muted", c["a"]), ("link", c["b"])])
+    for r, y in zip(rows, ys):
+        lit = hit(f, r["cat"])
+        line(f, x(r["a"]), y, x(r["b"]), y, "accent" if lit else "soft", 2)
+        dot(f, x(r["a"]), y, 5, "muted")
+        dot(f, x(r["b"]), y, 5, "link", lit)
+    return finish(f, len(rows))
+
+
+def _c_forest(opt):
+    rows = table(opt)
+    refuse(rows, lambda r: not r["lo"] <= r["est"] <= r["hi"], "an estimate outside its interval", "lo is at most est, and est at most hi")
+    cap(opt, len(rows), "rows")
+    said = [f"{fmt_value(r['est'])} [{fmt_value(r['lo'])}, {fmt_value(r['hi'])}]" for r in rows]
+    f, x, ys = _rows_across(opt, rows, [v for r in rows for v in (r["lo"], r["hi"])], right=int(max(_text_w(s, 11) for s in said)) + 40)
+    if x(0) >= f.ox and x(0) <= f.ox + f.pw:
+        line(f, x(0), f.oy, x(0), f.oy + f.ph, "muted", 1.2, ' stroke-dasharray="3 3"')
+    for r, y, s in zip(rows, ys, said):
+        lit = hit(f, r["cat"])
+        col = "accent" if lit else "link"
+        line(f, x(r["lo"]), y, x(r["hi"]), y, col, 1.4)
+        for v in (r["lo"], r["hi"]):
+            line(f, x(v), y - 4, x(v), y + 4, col, 1.4)
+        dot(f, x(r["est"]), y, 4.2, col, lit)
+        text(f, f.ox + f.pw + 14, y + 4, s, 11)
+    return finish(f, len(rows))
+
+
+def _c_gantt(opt):
+    rows = table(opt)
+    if len(opt["dated"] & {"start", "end"}) == 1:
+        raise SpecError("start and end mix dates with numbers", "use dates for both, or numbers for both")
+    refuse(rows, lambda r: r["end"] < r["start"], "a task that ends before it starts", "swap start and end, or fix the date")
+    cap(opt, len(rows), "tasks")
+    names = [r["name"] for r in rows]
+    left = gutter(names)
+    f = begin(opt, len(rows) * 30, left=left, right=40, xaxis=True, least=len(rows) * 22)
+    x = x_axis(f, [v for r in rows for v in (r["start"], r["end"])], "start" in opt["dated"])
+    for i, r in enumerate(rows):
+        y, col = f.oy + (i + 0.5) * f.ph / len(rows), "accent" if hit(f, r["name"]) else "link"
+        if r["start"] == r["end"]:
+            path(f, f"M {x(r['start']):.1f} {y - 8:.1f} l 8 8 l -8 8 l -8 -8 Z", fill=col)
         else:
-            large = 1 if span > math.pi else 0
-            x0, y0 = cx + r * math.cos(ang), cy + r * math.sin(ang)
-            x1, y1 = cx + r * math.cos(a1), cy + r * math.sin(a1)
-            parts.append(
-                f'<path d="M {cx:.1f} {cy:.1f} L {x0:.1f} {y0:.1f} A {r:.1f} {r:.1f} 0 {large} 1 {x1:.1f} {y1:.1f} Z" fill="{col}"/>')
-        mid = ang + span / 2
-        lx, ly = cx + (r + 18) * math.cos(mid), cy + (r + 18) * math.sin(mid)
-        anchor = "start" if math.cos(mid) >= 0 else "end"
-        parts.append(
-            f'<text x="{lx:.1f}" y="{ly:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="{anchor}">{esc(_short(name, 14))} {val / total * 100:.0f}%</text>')
-        ang = a1
-    if hole:
-        parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r * 0.58:.1f}" fill="{t["paper"]}"/>')
-    return _done(parts, opt, W, H, len(items))
+            rect(f, x(r["start"]), y - 8, x(r["end"]) - x(r["start"]), 16, col, extra=' rx="2"')
+        text(f, f.ox - 10, y + 4, fit(f, r["name"], left - 18, 11), 11, "ink", "end")
+    return finish(f, len(rows))
 
 
-def _c_donut(spec, rows, opt):
-    return _c_pie(spec, rows, opt, hole=1)
+# --- distributions ---
+
+def _by_group(opt):
+    """name -> values, and the axis they share."""
+    groups = {}
+    for r in table(opt):
+        groups.setdefault(r["group"], []).append(r["val"])
+    cap(opt, len(groups), "groups")
+    f = begin(opt, 300, cats=list(groups), yname=opt["cols"]["val"])
+    y = y_axis(f, ticks_for([v for vals in groups.values() for v in vals]))
+    base(f, f.oy + f.ph)
+    return f, y, groups, sum(map(len, groups.values()))
 
 
-def _c_waffle(spec, rows, opt):
-    c = _need(rows, [("cat", opt["label"] or opt["x"]), ("val", opt["val"] or opt["y"])])
-    items = _shares(rows, c["cat"], c["val"])
-    _cap(None, len(items), 8, "shares", opt["unbounded"])
-    total = sum(v for _, v in items) or 1
-    cells = [max(0, int(round(v / total * 100))) for _, v in items]
-    drift = 100 - sum(cells)
-    cells[max(range(len(cells)), key=lambda i: items[i][1])] += drift
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 320, bottom=70)
-    size, gap = 22, 4
-    pal = series_palette(t)
-    painted = []
-    for i, ncell in enumerate(cells):
-        painted.extend([i] * max(0, ncell))
-    painted = painted[:100]
-    x0 = ox + 20
-    y0 = oy + 10
-    for i, owner in enumerate(painted):
-        col = pal[owner % len(pal)]
-        if _hit(opt["highlights"], items[owner][0]):
-            col = t["accent"]
-        gx, gy = i % 10, i // 10
-        parts.append(
-            f'<rect x="{x0 + gx * (size + gap):.1f}" y="{y0 + gy * (size + gap):.1f}" width="{size}" height="{size}" rx="2" fill="{col}"/>')
-    _legend(parts, t, [(pal[i % len(pal)], f"{name} {cells[i]}") for i, (name, _) in enumerate(items)], ox, H - 34)
-    return _done(parts, opt, W, H, 100, "100 cells")
+def _whiskers(vals):
+    """q1, median, q3, the last values within 1.5 IQR of the box, and the values past them."""
+    q1, med, q3 = quartiles(vals)
+    reach = 1.5 * (q3 - q1)
+    near = [v for v in vals if q1 - reach <= v <= q3 + reach]
+    return q1, med, q3, min(near), max(near), [v for v in vals if v < min(near) or v > max(near)]
 
 
-def _csv_tree(rows, opt):
-    c = _need(rows, [("name", opt["label"]), ("val", opt["val"] or opt["y"])])
-    parent = _col(rows, opt["parent"], "parent")
-    nodes = []
-    for r in rows:
-        name = str(r.get(c["name"]) or "")
-        if not name:
+def _c_box(opt):
+    f, y, groups, n = _by_group(opt)
+    bw = min(36, f.pw / len(groups) * 0.45)
+    for x, (name, vals) in zip(f.xs, groups.items()):
+        q1, med, q3, lo, hi, far = _whiskers(vals)
+        col = "accent" if hit(f, name) else "link"
+        for a, b in ((lo, q1), (q3, hi)):
+            line(f, x, y(a), x, y(b), col, 1.2)
+        for v in (lo, hi):
+            line(f, x - 8, y(v), x + 8, y(v), col, 1.2)
+        rect(f, x - bw / 2, y(q3), bw, y(q1) - y(q3), "card", col, 1.4)
+        line(f, x - bw / 2, y(med), x + bw / 2, y(med), col, 2)
+        for v in far:
+            dot(f, x, y(v), 2.8, col)
+    return finish(f, n)
+
+
+def _c_violin(opt):
+    f, y, groups, n = _by_group(opt)
+    cap(opt, n, "values")
+    half = min(34, f.pw / len(groups) * 0.38)
+    for x, (name, vals) in zip(f.xs, groups.items()):
+        col = f.t["accent"] if hit(f, name) else f.t["link"]
+        mean = sum(vals) / len(vals)
+        sd = (sum((v - mean) ** 2 for v in vals) / len(vals)) ** 0.5
+        if len(vals) < 5 or sd == 0:
+            for v in vals:
+                f.parts.append(f'<circle cx="{x:.1f}" cy="{y(v):.1f}" r="3.4" fill="{col}" fill-opacity="0.6"/>')
             continue
-        try:
-            val = float(r[c["val"]]) if r.get(c["val"]) not in ("", None) else 0
-        except (TypeError, ValueError):
-            val = 0
-        nodes.append({"name": name, "parent": str(r.get(parent) or "") if parent else "", "val": val})
-    roots = _tree_index(nodes)
-    if not roots:
-        raise SpecError("tree needs a name column")
-    return roots
-
-
-def _c_treemap(spec, rows, opt):
-    roots = _csv_tree(rows, opt) if spec is None else _tree_from(spec.get("nodes") or [])
-    if not roots:
-        raise SpecError("treemap needs nodes")
-    n = sum(1 for _ in _walk_tree(roots))
-    _cap(spec, n, 40, "nodes", opt["unbounded"])
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 360, ox=36, right=36)
-    pal = series_palette(t)
-    rects = _partition([(node, node["val"]) for node in roots], ox, oy, pw, ph, True)
-    for i, (node, x, y, w, h) in enumerate(rects):
-        _paint_tree_rect(parts, t, node, x, y, w, h, pal[i % len(pal)], opt)
-    return _done(parts, opt, W, H, n)
-
-
-def _walk_tree(roots):
-    stack = list(roots)
-    while stack:
-        node = stack.pop()
-        yield node
-        stack.extend(node["children"])
-
-
-def _paint_tree_rect(parts, t, node, x, y, w, h, col, opt):
-    kids = [(c, c["val"]) for c in node["children"]]
-    hit = _hit(opt["highlights"], node["name"])
-    fill = t["accent"] if hit else col
-    if kids and w > 28 and h > 28:
-        parts.append(
-            f'<rect x="{x:.1f}" y="{y:.1f}" width="{max(w, 0):.1f}" height="{max(h, 0):.1f}" fill="{t["paper"]}" stroke="{t["card"]}"/>')
-        if h > 18:
-            parts.append(
-                f'<text x="{x + 6:.1f}" y="{y + 14:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(node["name"], 18))}</text>')
-        inner = _partition(kids, x + 2, y + 18, max(0, w - 4), max(0, h - 20), False)
-        for child, cx, cy, cw, ch in inner:
-            _paint_tree_rect(parts, t, child, cx, cy, cw, ch, col, opt)
-        return
-    parts.append(
-        f'<rect x="{x + 1:.1f}" y="{y + 1:.1f}" width="{max(w - 2, 0):.1f}" height="{max(h - 2, 0):.1f}" fill="{fill}" fill-opacity="0.82" stroke="{t["paper"]}"/>')
-    if w > 46 and h > 22:
-        parts.append(
-            f'<text x="{x + 6:.1f}" y="{y + 16:.1f}" font-size="11" font-family="{FONT}" fill="{t["card"]}">{esc(_short(node["name"], int(w / 7)))}</text>')
-        if opt["markers"] and h > 34:
-            parts.append(
-                f'<text x="{x + 6:.1f}" y="{y + 30:.1f}" font-size="10" font-family="{FONT}" fill="{t["card"]}">{fmt_tick(node["val"])}</text>')
-
-
-def _c_icicle(spec, rows, opt):
-    roots = _csv_tree(rows, opt) if spec is None else _tree_from(spec.get("nodes") or [])
-    n = sum(1 for _ in _walk_tree(roots))
-    _cap(spec, n, 40, "nodes", opt["unbounded"])
-    depth = _depth(roots)
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(280, depth * 56), ox=28, right=28)
-    band = ph / max(depth, 1)
-    pal = series_palette(t)
-
-    def walk(node, x, y, w, d, color):
-        hit = _hit(opt["highlights"], node["name"])
-        parts.append(
-            f'<rect x="{x + 1:.1f}" y="{y + 1:.1f}" width="{max(w - 2, 0):.1f}" height="{max(band - 2, 0):.1f}" fill="{t["accent"] if hit else color}" fill-opacity="0.85" stroke="{t["paper"]}"/>')
-        if w > 48:
-            parts.append(
-                f'<text x="{x + 6:.1f}" y="{y + band / 2 + 4:.1f}" font-size="11" font-family="{FONT}" fill="{t["card"]}">{esc(_short(node["name"], int(w / 7)))}</text>')
-        kids = node["children"]
-        if not kids:
-            return
-        total = sum(c["val"] for c in kids) or 1
-        acc = x
-        for i, child in enumerate(kids):
-            cw = w * child["val"] / total
-            walk(child, acc, y + band, cw, d + 1, pal[(d + 1 + i) % len(pal)])
-            acc += cw
-
-    total = sum(r["val"] for r in roots) or 1
-    acc = ox
-    for i, root in enumerate(roots):
-        w = pw * root["val"] / total
-        walk(root, acc, oy, w, 0, pal[i % len(pal)])
-        acc += w
-    return _done(parts, opt, W, H, n)
-
-
-def _depth(roots):
-    best = 1
-
-    def walk(node, d):
-        nonlocal best
-        best = max(best, d)
-        for child in node["children"]:
-            walk(child, d + 1)
-    for root in roots:
-        walk(root, 1)
-    return best
-
-
-def _c_sunburst(spec, rows, opt):
-    import math
-    roots = _csv_tree(rows, opt) if spec is None else _tree_from(spec.get("nodes") or [])
-    n = sum(1 for _ in _walk_tree(roots))
-    _cap(spec, n, 40, "nodes", opt["unbounded"])
-    depth = _depth(roots)
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 420, ox=30, right=30, bottom=30)
-    cx, cy = W / 2, oy + ph / 2 + 8
-    ring = min(pw, ph) * 0.42 / max(depth, 1)
-    pal = series_palette(t)
-
-    def walk(node, a0, a1, d, color):
-        if d == 0 and len(roots) == 1:
-            parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{ring * 0.85:.1f}" fill="{color}"/>')
-            parts.append(
-                f'<text x="{cx:.1f}" y="{cy + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["card"]}" text-anchor="middle">{esc(_short(node["name"], 12))}</text>')
-        else:
-            r0 = ring * (d if len(roots) == 1 else d + 0.15)
-            r1 = r0 + ring * 0.92
-            if a1 - a0 >= math.tau - 1e-3:
-                parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r1:.1f}" fill="{color}"/>')
-                parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r0:.1f}" fill="{t["paper"]}"/>')
-            else:
-                parts.append(f'<path d="{_annulus(cx, cy, r0, r1, a0, a1)}" fill="{color}" stroke="{t["paper"]}" stroke-width="1"/>')
-            if a1 - a0 > 0.35:
-                mid = (a0 + a1) / 2
-                rr = (r0 + r1) / 2 if d else ring * 0.4
-                parts.append(
-                    f'<text x="{cx + rr * math.cos(mid):.1f}" y="{cy + rr * math.sin(mid) + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["card"]}" text-anchor="middle">{esc(_short(node["name"], 10))}</text>')
-        kids = node["children"]
-        if not kids:
-            return
-        total = sum(c["val"] for c in kids) or 1
-        ang = a0
-        for i, child in enumerate(kids):
-            span = (a1 - a0) * child["val"] / total
-            walk(child, ang, ang + span, d + 1, pal[(d + i) % len(pal)])
-            ang += span
-
-    total = sum(r["val"] for r in roots) or 1
-    ang = -math.pi / 2
-    for i, root in enumerate(roots):
-        span = math.tau * root["val"] / total
-        walk(root, ang, ang + span, 0, pal[i % len(pal)])
-        ang += span
-    return _done(parts, opt, W, H, n)
-
-
-def _c_heatmap(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("y", opt["y"]), ("val", opt["val"])])
-    xs, ys = [], []
-    cell = {}
-    for r in rows:
-        try:
-            x, y, v = str(r.get(c["x"]) or ""), str(r.get(c["y"]) or ""), _f(r, c["val"])
-        except (TypeError, ValueError):
-            continue
-        if x not in xs:
-            xs.append(x)
-        if y not in ys:
-            ys.append(y)
-        cell[(x, y)] = v
-    if not xs or not ys:
-        raise SpecError("heatmap needs x, y, and val")
-    _cap(None, len(xs) * len(ys), 400, "cells", opt["unbounded"])
-    vals = list(cell.values())
-    lo, hi = min(vals), max(vals)
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(240, len(ys) * 36 + 20), ox=110, bottom=78)
-    cw, ch = pw / len(xs), ph / len(ys)
-    show = len(xs) * len(ys) <= 48 and opt["markers"]
-    for iy, y in enumerate(ys):
-        parts.append(
-            f'<text x="{ox - 8}" y="{oy + (iy + 0.5) * ch + 3:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="end">{esc(_short(y, 14))}</text>')
-        for ix, x in enumerate(xs):
-            if (x, y) not in cell:
-                continue
-            v = cell[(x, y)]
-            u = 0.5 if hi == lo else (v - lo) / (hi - lo)
-            parts.append(
-                f'<rect x="{ox + ix * cw + 1:.1f}" y="{oy + iy * ch + 1:.1f}" width="{cw - 2:.1f}" height="{ch - 2:.1f}" fill="{_heat_color(t, u)}"/>')
-            if show and cw > 28 and ch > 16:
-                ink = t["ink"] if u < 0.45 else t["card"]
-                parts.append(
-                    f'<text x="{ox + (ix + 0.5) * cw:.1f}" y="{oy + (iy + 0.5) * ch + 3:.1f}" font-size="10" font-family="{FONT}" fill="{ink}" text-anchor="middle">{fmt_tick(v)}</text>')
-    _cat_labels(parts, t, xs, [ox + (i + 0.5) * cw for i in range(len(xs))], oy + ph + 16, len(xs) > 6)
-    _ramp(parts, t, ox, H - 40, 140, fmt_tick(lo), fmt_tick(hi))
-    return _done(parts, opt, W, H, len(cell))
-
-
-def _c_calendar(spec, rows, opt):
-    import datetime
-    c = _need(rows, [("date", opt["x"]), ("val", opt["val"] or opt["y"])])
-    pts = []
-    for r in rows:
-        d = _parse_date(r.get(c["date"]))
-        if d is None:
-            continue
-        try:
-            pts.append((d.date(), _f(r, c["val"])))
-        except (TypeError, ValueError):
-            continue
-    if not pts:
-        raise SpecError("calendar needs dates and values")
-    pts.sort()
-    end = pts[-1][0]
-    start = end - datetime.timedelta(weeks=59)
-    window = [p for p in pts if p[0] >= start]
-    note = "" if len(window) == len(pts) else f"from {window[0][0].isoformat()}"
-    vals = [v for _, v in window]
-    lo, hi = min(vals), max(vals)
-    by = {d: v for d, v in window}
-    first = window[0][0] - datetime.timedelta(days=window[0][0].weekday())
-    last = window[-1][0]
-    weeks = (last - first).days // 7 + 1
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 220, ox=48, right=28, W=max(760, 70 + weeks * 16), bottom=64)
-    cell = 14
-    days = ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")
-    for i, name in enumerate(days):
-        parts.append(
-            f'<text x="{ox - 4}" y="{oy + i * (cell + 3) + 11:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{name[0]}</text>')
-    for d, v in by.items():
-        week = (d - first).days // 7
-        dow = d.weekday()
-        u = 0.5 if hi == lo else (v - lo) / (hi - lo)
-        parts.append(
-            f'<rect x="{ox + week * (cell + 3):.1f}" y="{oy + dow * (cell + 3):.1f}" width="{cell}" height="{cell}" rx="2" fill="{_heat_color(t, u)}"/>')
-    _ramp(parts, t, ox, oy + 7 * (cell + 3) + 8, 120, fmt_tick(lo), fmt_tick(hi))
-    return _done(parts, opt, W, H, len(window), note)
-
-
-def _c_radar(spec, rows, opt):
-    import math
-    c = _need(rows, [("axis", opt["x"] or opt["label"]), ("series", opt["group"]), ("val", opt["val"] or opt["y"])])
-    axes, series = [], []
-    cell = {}
-    for r in rows:
-        try:
-            axis, name, val = str(r.get(c["axis"]) or ""), str(r.get(c["series"]) or ""), _f(r, c["val"])
-        except (TypeError, ValueError):
-            continue
-        if axis not in axes:
-            axes.append(axis)
-        if name not in series:
-            series.append(name)
-        cell[(axis, name)] = val
-    if len(axes) < 3:
-        raise SpecError("radar needs at least 3 axes")
-    _cap(None, len(axes), 8, "axes", opt["unbounded"])
-    _cap(None, len(series), 4, "series", opt["unbounded"])
-    vals = list(cell.values())
-    lo, hi = _domain(vals)
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 380, ox=40, right=40, bottom=70)
-    cx, cy = W / 2, oy + ph / 2
-    radius = min(pw, ph) * 0.38
-    pal = series_palette(t)
-    for step in (0.25, 0.5, 0.75, 1):
-        pts = []
-        for i in range(len(axes)):
-            ang = -math.pi / 2 + i * math.tau / len(axes)
-            pts.append(f"{cx + radius * step * math.cos(ang):.1f},{cy + radius * step * math.sin(ang):.1f}")
-        parts.append(f'<polygon points="{" ".join(pts)}" fill="none" stroke="{t["rule"]}"/>')
-    for i, axis in enumerate(axes):
-        ang = -math.pi / 2 + i * math.tau / len(axes)
-        x, y = cx + radius * math.cos(ang), cy + radius * math.sin(ang)
-        parts.append(f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{x:.1f}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        lx, ly = cx + (radius + 16) * math.cos(ang), cy + (radius + 16) * math.sin(ang)
-        anchor = "middle" if abs(math.cos(ang)) < 0.3 else ("start" if math.cos(ang) > 0 else "end")
-        parts.append(
-            f'<text x="{lx:.1f}" y="{ly:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="{anchor}">{esc(_short(axis, 14))}</text>')
-    for s, name in enumerate(series):
-        pts = []
-        col = t["accent"] if _hit(opt["highlights"], name) else (t["link"] if len(series) == 1 else pal[s % len(pal)])
-        for i, axis in enumerate(axes):
-            v = cell.get((axis, name), lo)
-            u = 0 if hi == lo else (v - lo) / (hi - lo)
-            ang = -math.pi / 2 + i * math.tau / len(axes)
-            pts.append((cx + radius * u * math.cos(ang), cy + radius * u * math.sin(ang)))
-        seq = " ".join(f"{x:.1f},{y:.1f}" for x, y in pts)
-        parts.append(f'<polygon points="{seq}" fill="{col}" fill-opacity="0.16" stroke="{col}" stroke-width="1.6"/>')
-        if opt["markers"] or _hit(opt["highlights"], name):
-            for x, y in pts:
-                _dot(parts, t, x, y, 3.2, col, True, _hit(opt["highlights"], name))
-    if len(series) > 1:
-        _legend(parts, t, [(pal[i % len(pal)], n) for i, n in enumerate(series)], ox, H - 34)
-    return _done(parts, opt, W, H, len(cell))
-
-
-def _c_polar(spec, rows, opt):
-    import math
-    c = _need(rows, [("cat", opt["label"] or opt["x"]), ("val", opt["val"] or opt["y"])])
-    items = []
-    for r in rows:
-        try:
-            items.append((str(r.get(c["cat"]) or ""), max(0.0, _f(r, c["val"]))))
-        except (TypeError, ValueError):
-            continue
-    if not items:
-        raise SpecError("polar needs cat and val")
-    _cap(None, len(items), 24, "slices", opt["unbounded"])
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 380, ox=36, right=36)
-    cx, cy = W / 2, oy + ph / 2
-    radius = min(pw, ph) * 0.40
-    peak = max(v for _, v in items) or 1
-    for step in (0.5, 1):
-        parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{radius * step:.1f}" fill="none" stroke="{t["rule"]}"/>')
-    for i, (name, val) in enumerate(items):
-        a0 = -math.pi / 2 + i * math.tau / len(items)
-        a1 = a0 + math.tau / len(items)
-        r = radius * val / peak
-        col = t["accent"] if _hit(opt["highlights"], name) else t["link"]
-        if a1 - a0 >= math.tau - 1e-3:
-            parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{col}" fill-opacity="0.8"/>')
-        else:
-            x0, y0 = cx + r * math.cos(a0), cy + r * math.sin(a0)
-            x1, y1 = cx + r * math.cos(a1), cy + r * math.sin(a1)
-            large = 1 if a1 - a0 > math.pi else 0
-            parts.append(
-                f'<path d="M {cx:.1f} {cy:.1f} L {x0:.1f} {y0:.1f} A {r:.1f} {r:.1f} 0 {large} 1 {x1:.1f} {y1:.1f} Z" fill="{col}" fill-opacity="0.8" stroke="{t["paper"]}"/>')
-        mid = (a0 + a1) / 2
-        parts.append(
-            f'<text x="{cx + (radius + 14) * math.cos(mid):.1f}" y="{cy + (radius + 14) * math.sin(mid):.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(name, 12))}</text>')
-    return _done(parts, opt, W, H, len(items))
-
-
-def _c_status(spec, rows, opt):
-    c = _need(rows, [("row", opt["y"] or opt["label"]), ("col", opt["x"]), ("state", opt["group"] or opt["val"])])
-    rs, cs = [], []
-    cell = {}
-    for r in rows:
-        row, col, state = str(r.get(c["row"]) or ""), str(r.get(c["col"]) or ""), str(r.get(c["state"]) or "").lower()
-        if row not in rs:
-            rs.append(row)
-        if col not in cs:
-            cs.append(col)
-        cell[(row, col)] = state
-    _cap(None, len(rs) * max(len(cs), 1), 200, "cells", opt["unbounded"])
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(200, len(rs) * 36 + 10), ox=120, bottom=70)
-    cw = pw / max(len(cs), 1)
-    ch = ph / max(len(rs), 1)
-    paint = {"ok": t["link"], "up": t["link"], "good": t["link"], "warn": t["accent"], "warning": t["accent"],
-             "down": t["ink"], "bad": t["ink"], "fail": t["ink"], "failed": t["ink"]}
-    for iy, row in enumerate(rs):
-        parts.append(
-            f'<text x="{ox - 8}" y="{oy + (iy + 0.5) * ch + 4:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="end">{esc(_short(row, 16))}</text>')
-        for ix, col in enumerate(cs):
-            state = cell.get((row, col), "")
-            colr = paint.get(state, t["card"])
-            stroke = t["accent"] if _hit(opt["highlights"], row, col, state) else t["rule"]
-            parts.append(
-                f'<rect x="{ox + ix * cw + 3:.1f}" y="{oy + iy * ch + 3:.1f}" width="{cw - 6:.1f}" height="{ch - 6:.1f}" rx="3" fill="{colr}" stroke="{stroke}"/>')
-    _cat_labels(parts, t, cs, [ox + (i + 0.5) * cw for i in range(len(cs))], oy + ph + 16, len(cs) > 6)
-    _legend(parts, t, [(t["link"], "ok"), (t["accent"], "warn"), (t["ink"], "down"), (t["card"], "other")], ox, H - 34)
-    return _done(parts, opt, W, H, len(cell))
-
-
-def _c_forest(spec, rows, opt):
-    c = _need(rows, [("cat", opt["label"] or opt["x"]), ("est", opt["val"] or opt["y"]), ("lo", opt["lo"]), ("hi", opt["hi"])])
-    items = []
-    for r in rows:
-        try:
-            items.append((str(r.get(c["cat"]) or ""), _f(r, c["est"]), _f(r, c["lo"]), _f(r, c["hi"])))
-        except (TypeError, ValueError):
-            continue
-    if not items:
-        raise SpecError("forest needs cat, est, lo, and hi")
-    _cap(None, len(items), 20, "rows", opt["unbounded"])
-    vals = [v for _, e, lo, hi in items for v in (e, lo, hi)]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(220, len(items) * 28), ox=140)
-    xt = nice_ticks(min(vals), max(vals) if max(vals) != min(vals) else min(vals) + 1)
-    span = (xt[-1] - xt[0]) or 1
-
-    def X(v):
-        return ox + (v - xt[0]) / span * pw
-
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in xt:
-        x = X(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{x:.1f}" y1="{oy}" x2="{x:.1f}" y2="{oy + ph}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{oy + ph + 16}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{fmt_tick(v)}</text>')
-    if xt[0] <= 0 <= xt[-1]:
-        parts.append(f'<line x1="{X(0):.1f}" y1="{oy}" x2="{X(0):.1f}" y2="{oy + ph}" stroke="{t["soft"]}" stroke-dasharray="3 3"/>')
-    for i, (name, est, lo, hi) in enumerate(items):
-        y = oy + (i + 0.5) * ph / len(items)
-        hit = _hit(opt["highlights"], name)
-        col = t["accent"] if hit else t["link"]
-        parts.append(f'<line x1="{X(lo):.1f}" y1="{y:.1f}" x2="{X(hi):.1f}" y2="{y:.1f}" stroke="{col}" stroke-width="1.4"/>')
-        parts.append(f'<line x1="{X(lo):.1f}" y1="{y - 4:.1f}" x2="{X(lo):.1f}" y2="{y + 4:.1f}" stroke="{col}"/>')
-        parts.append(f'<line x1="{X(hi):.1f}" y1="{y - 4:.1f}" x2="{X(hi):.1f}" y2="{y + 4:.1f}" stroke="{col}"/>')
-        _dot(parts, t, X(est), y, 4.2, col, True, hit)
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="end">{esc(_short(name, 18))}</text>')
-    return _done(parts, opt, W, H, len(items))
-
-
-def _c_qq(spec, rows, opt):
-    c = _need(rows, [("val", opt["val"] or opt["y"] or opt["x"])])
-    vals = sorted(v for _, v in _floats(rows, c["val"]))
-    _cap(None, len(vals), 400, "points", opt["unbounded"])
-    n = len(vals)
-    theo = [_ninv((i + 0.5) / n) for i in range(n)]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 320)
-    X, Y = _axes(parts, t, ox, oy, pw, ph, nice_ticks(min(theo), max(theo)), nice_ticks(*_domain(vals, floor0=False)), opt["grid"])
-    q1, _, q3 = _quartiles(vals)
-    t1, t3 = _ninv(0.25), _ninv(0.75)
-    if t3 != t1:
-        slope = (q3 - q1) / (t3 - t1)
-        intercept = q1 - slope * t1
-        x0, x1 = min(theo), max(theo)
-        parts.append(
-            f'<line x1="{X(x0):.1f}" y1="{Y(intercept + slope * x0):.1f}" x2="{X(x1):.1f}" y2="{Y(intercept + slope * x1):.1f}" stroke="{t["accent"]}" stroke-width="1.2"/>')
-    for x, y in zip(theo, vals):
-        _dot(parts, t, X(x), Y(y), 3.2, t["link"], opt["markers"], False)
-    return _done(parts, opt, W, H, n, "normal quantile")
-
-
-def _c_volcano(spec, rows, opt):
-    import math
-    c = _need(rows, [("x", opt["x"]), ("y", opt["y"])])
-    lab = _col(rows, opt["label"], "label")
-    pts = []
-    for r in rows:
-        try:
-            pts.append((r, _f(r, c["x"]), _f(r, c["y"])))
-        except (TypeError, ValueError):
-            continue
-    if not pts:
-        raise SpecError("volcano needs numeric x and y")
-    _cap(None, len(pts), 400, "points", opt["unbounded"])
-    plotted = []
-    as_p = max(p[2] for p in pts) <= 1
-    for r, x, y in pts:
-        py = -math.log10(max(y, 1e-300)) if as_p else y
-        plotted.append((r, x, py))
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 320, bottom=56)
-    xs = [p[1] for p in plotted]
-    ys = [p[2] for p in plotted]
-    X, Y = _axes(parts, t, ox, oy, pw, ph, nice_ticks(min(xs), max(xs) if max(xs) != min(xs) else min(xs) + 1),
-                 nice_ticks(0, max(ys) if max(ys) else 1), opt["grid"])
-    ranked = sorted(plotted, key=lambda p: p[2], reverse=True)
-    label_ids = {id(p[0]) for p in ranked[:5]}
-    for r, x, y in plotted:
-        name = str(r.get(lab) or "") if lab else ""
-        strong = abs(x) > 1 and y > 2
-        hit = _hit(opt["highlights"], name, x) or strong
-        _dot(parts, t, X(x), Y(y), 3.4, t["link"], opt["markers"], hit)
-        if opt["markers"] and lab and id(r) in label_ids and name:
-            parts.append(
-                f'<text x="{X(x) + 6:.1f}" y="{Y(y) - 4:.1f}" font-size="10" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(name, 16))}</text>')
-    note = "y is -log10 of a p-value" if as_p else ""
-    return _done(parts, opt, W, H, len(plotted), note)
-
-
-def _c_candle(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("open", None), ("high", None), ("low", None), ("close", None)])
-    items = []
-    for r in rows:
-        try:
-            items.append((str(r.get(c["x"]) or ""), _f(r, c["open"]), _f(r, c["high"]), _f(r, c["low"]), _f(r, c["close"])))
-        except (TypeError, ValueError):
-            continue
-    if not items:
-        raise SpecError("candle needs x, open, high, low, close")
-    _cap(None, len(items), 80, "candles", opt["unbounded"])
-    vals = [v for it in items for v in it[2:4]]
-    rotate = len(items) > 8
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=84 if rotate else 56)
-    yt = nice_ticks(*_domain(vals, floor0=min(vals) >= 0))
-    span = (yt[-1] - yt[0]) or 1
-
-    def Y(v):
-        return oy + ph - (v - yt[0]) / span * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in yt:
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    slot = pw / len(items)
-    bw = min(14, slot * 0.5)
-    centers = []
-    for i, (name, o, h, low, cl) in enumerate(items):
-        x = ox + (i + 0.5) * slot
-        centers.append(x)
-        col = t["accent"] if _hit(opt["highlights"], name) or cl < o else t["link"]
-        parts.append(f'<line x1="{x:.1f}" y1="{Y(h):.1f}" x2="{x:.1f}" y2="{Y(low):.1f}" stroke="{col}" stroke-width="1.2"/>')
-        top, bot = Y(max(o, cl)), Y(min(o, cl))
-        parts.append(
-            f'<rect x="{x - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" height="{max(1.2, bot - top):.1f}" fill="{col}"/>')
-    _cat_labels(parts, t, [it[0] for it in items], centers, oy + ph + 16, rotate)
-    return _done(parts, opt, W, H, len(items))
-
-
-def _sankey_layers(links):
-    """Longest-path columns. A cycle does not add another column."""
-    names = []
-    pred = {}
-    for s, d, _v in links:
-        if s not in pred:
-            pred[s] = []
-            names.append(s)
-        if d not in pred:
-            pred[d] = []
-            names.append(d)
-        if s not in pred[d]:
-            pred[d].append(s)
-    rank = {n: 0 for n in names}
-    guard = len(names)
-    for _ in range(guard):
-        changed = False
-        for n in names:
-            ups = [rank[p] + 1 for p in pred[n]]
-            if not ups:
-                continue
-            nxt = max(ups)
-            if nxt >= guard or nxt == rank[n]:
-                continue
-            rank[n] = nxt
-            changed = True
-        if not changed:
-            break
-    layers = {}
-    for n in names:
-        layers.setdefault(rank[n], []).append(n)
-    return [layers[k] for k in sorted(layers)]
-
-
-def _sankey_balance(cols, links):
-    """Reorder each column so flows that share a node stay in the same top-to-bottom order."""
-    pred, succ = {}, {}
-    for s, d, v in links:
-        pred.setdefault(d, []).append((s, v))
-        succ.setdefault(s, []).append((d, v))
-    cols = [list(c) for c in cols]
-
-    def bary(group, neigh, index):
-        def key(n):
-            ws = [(index[m], w) for m, w in neigh.get(n, []) if m in index]
-            if not ws:
-                return (index.get(n, 0), n)
-            tot = sum(w for _, w in ws) or 1
-            return (sum(i * w for i, w in ws) / tot, n)
-        return sorted(group, key=key)
-
-    for _ in range(6):
-        index = {n: i for col in cols for i, n in enumerate(col)}
-        cols = [cols[0]] + [bary(col, pred, index) for col in cols[1:]]
-        index = {n: i for col in cols for i, n in enumerate(col)}
-        cols = [bary(col, succ, index) for col in cols[:-1]] + [cols[-1]]
-    return cols
-
-
-def _c_sankey(spec, rows, opt):
-    c = _need(rows, [("src", opt["x"] or opt["label"]), ("dst", opt["y"]), ("val", opt["val"])])
-    links = []
-    for r in rows:
-        try:
-            val = _f(r, c["val"])
-        except (TypeError, ValueError):
-            continue
-        if val <= 0:
-            continue
-        links.append((str(r.get(c["src"]) or ""), str(r.get(c["dst"]) or ""), val))
-    if not links:
-        raise SpecError("sankey needs src, dst, and val")
-    _cap(None, len(links), 40, "links", opt["unbounded"])
-    out_w, in_w = {}, {}
-    for s, d, v in links:
-        out_w[s] = out_w.get(s, 0) + v
-        in_w[d] = in_w.get(d, 0) + v
-    cols = _sankey_balance(_sankey_layers(links), links)
-    names = [n for col in cols for n in col]
-    weight = {n: max(out_w.get(n, 0), in_w.get(n, 0)) for n in names}
-    nw, gap = 12, 12
-    n_cols = len(cols)
-    W = max(780, 160 + n_cols * 230)
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 380, ox=132, right=132, W=W, bottom=48)
-    if n_cols == 1:
-        xs = [ox + pw / 2 - nw / 2]
-    else:
-        xs = [ox + i * (pw - nw) / (n_cols - 1) for i in range(n_cols)]
-
-    def pads(ci):
-        return (6, 6)
-
-    ks = []
-    for ci, col in enumerate(cols):
-        top_pad, bot_pad = pads(ci)
-        gaps = gap * max(len(col) - 1, 0)
-        total = sum(weight[n] for n in col) or 1
-        ks.append(max(0.0, (ph - top_pad - bot_pad - gaps) / total))
-    k = min(ks) if ks else 1
-    top, height = {}, {}
-    for ci, col in enumerate(cols):
-        top_pad, bot_pad = pads(ci)
-        raw = [weight[n] * k for n in col]
-        boost = sum(max(0.0, 4 - h) for h in raw)
-        gaps = gap * max(len(col) - 1, 0)
-        room = ph - top_pad - bot_pad - gaps
-        use = [max(4.0, h) for h in raw] if sum(raw) + boost <= room + 0.1 else [max(2.0, h) for h in raw]
-        extra = max(0.0, room - sum(use))
-        y = oy + top_pad + extra / 2
-        for n, h in zip(col, use):
-            top[n] = y
-            height[n] = h
-            y += h + gap
-    col_of = {n: ci for ci, col in enumerate(cols) for n in col}
-    index = {n: i for col in cols for i, n in enumerate(col)}
-    outgoing = {n: [] for n in names}
-    incoming = {n: [] for n in names}
-    for i, (s, d, _v) in enumerate(links):
-        outgoing[s].append(i)
-        incoming[d].append(i)
-
-    def sort_out(idxs):
-        return sorted(idxs, key=lambda i: (col_of[links[i][1]], index[links[i][1]], links[i][1]))
-
-    def sort_in(idxs):
-        return sorted(idxs, key=lambda i: (col_of[links[i][0]], index[links[i][0]], links[i][0]))
-
-    src_box, dst_box = {}, {}
-    for n in names:
-        y = top[n]
-        share = weight[n] or 1
-        for i in sort_out(outgoing[n]):
-            h = height[n] * (links[i][2] / share)
-            src_box[i] = (y, y + h)
-            y += h
-        y = top[n]
-        for i in sort_in(incoming[n]):
-            h = height[n] * (links[i][2] / share)
-            dst_box[i] = (y, y + h)
-            y += h
-    sources = [n for n in names if out_w.get(n, 0) > 0]
-    pal = series_palette(t)
-    if len(sources) <= 1:
-        src_color = {n: t["link"] for n in sources}
-    else:
-        src_color = {n: pal[i % len(pal)] for i, n in enumerate(sources)}
-
-    def ribbon(x1, y1a, y1b, x2, y2a, y2b):
-        if y1b - y1a > 7:
-            y1a, y1b = y1a + 1.2, y1b - 1.2
-        if y2b - y2a > 7:
-            y2a, y2b = y2a + 1.2, y2b - 1.2
-        mx = (x1 + x2) / 2
-        return (
-            f"M {x1:.1f} {y1a:.1f} C {mx:.1f} {y1a:.1f} {mx:.1f} {y2a:.1f} {x2:.1f} {y2a:.1f} "
-            f"L {x2:.1f} {y2b:.1f} C {mx:.1f} {y2b:.1f} {mx:.1f} {y1b:.1f} {x1:.1f} {y1b:.1f} Z")
-
-    def attach(s, d):
-        cs, cd = col_of[s], col_of[d]
-        if cs < cd:
-            return xs[cs] + nw, xs[cd]
-        if cs > cd:
-            return xs[cs], xs[cd] + nw
-        return xs[cs] + nw, xs[cs] + nw + 48
-
-    order = sorted(range(len(links)), key=lambda i: 1 if _hit(opt["highlights"], links[i][0], links[i][1]) else 0)
-    for i in order:
-        s, d, _v = links[i]
-        x1, x2 = attach(s, d)
-        y1a, y1b = src_box[i]
-        y2a, y2b = dst_box[i]
-        hit = _hit(opt["highlights"], s, d)
-        colr = t["accent"] if hit else src_color.get(s, t["link"])
-        parts.append(
-            f'<path d="{ribbon(x1, y1a, y1b, x2, y2a, y2b)}" fill="{colr}" fill-opacity="0.9" stroke="{t["paper"]}" stroke-width="1.2"/>')
-    for ci, col in enumerate(cols):
-        x = xs[ci]
-        for j, n in enumerate(col):
-            y0, h = top[n], height[n]
-            parts.append(f'<rect x="{x:.1f}" y="{y0:.1f}" width="{nw}" height="{h:.1f}" fill="{t["ink"]}"/>')
-            shown = esc(_short(n, 18))
-            if ci == 0 or ci == n_cols - 1:
-                anchor = "end" if ci == 0 else "start"
-                lx = x - 10 if ci == 0 else x + nw + 10
-                parts.append(
-                    f'<text x="{lx:.1f}" y="{y0 + h / 2 + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="{anchor}">{shown}</text>')
-                if opt["markers"] and h >= 28:
-                    parts.append(
-                        f'<text x="{lx:.1f}" y="{y0 + h / 2 + 18:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="{anchor}">{esc(fmt_tick(weight[n]))}</text>')
-            else:
-                parts.append(
-                    f'<text x="{x + nw / 2:.1f}" y="{y0 + h / 2 + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle" stroke="{t["paper"]}" stroke-width="3.5" paint-order="stroke fill">{shown}</text>')
-    return _done(parts, opt, W, H, len(links))
-
-
-def _c_stream(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("group", opt["group"]), ("val", opt["val"] or opt["y"])])
-    xs, groups, cell = [], [], {}
-    for r in rows:
-        try:
-            x, g, v = str(r.get(c["x"]) or ""), str(r.get(c["group"]) or ""), _f(r, c["val"])
-        except (TypeError, ValueError):
-            continue
-        if x not in xs:
-            xs.append(x)
-        if g not in groups:
-            groups.append(g)
-        cell[(x, g)] = cell.get((x, g), 0) + max(0.0, v)
-    if len(xs) < 2 or not groups:
-        raise SpecError("stream needs at least two x values and a group")
-    _cap(None, len(groups), 8, "groups", opt["unbounded"])
-    totals = [sum(cell.get((x, g), 0) for g in groups) for x in xs]
-    peak = max(totals) or 1
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, bottom=72)
-    pal = series_palette(t)
-
-    def X(i):
-        return ox + i * pw / (len(xs) - 1)
-
-    def Y(v):
-        return oy + ph / 2 - v / peak * (ph * 0.86)
-
-    def smooth(pts):
-        """Closed-enough cubic through a polyline. Endpoints stay put."""
-        if len(pts) < 2:
-            return ""
-        seq = [pts[0]]
-        for i in range(len(pts) - 1):
-            p0 = pts[i - 1] if i else pts[i]
-            p1, p2 = pts[i], pts[i + 1]
-            p3 = pts[i + 2] if i + 2 < len(pts) else pts[i + 1]
-            c1 = (p1[0] + (p2[0] - p0[0]) / 6, p1[1] + (p2[1] - p0[1]) / 6)
-            c2 = (p2[0] - (p3[0] - p1[0]) / 6, p2[1] - (p3[1] - p1[1]) / 6)
-            seq.append(c1)
-            seq.append(c2)
-            seq.append(p2)
-        head = f"M {seq[0][0]:.1f} {seq[0][1]:.1f}"
-        body = []
-        for i in range(1, len(seq), 3):
-            a, b, c = seq[i], seq[i + 1], seq[i + 2]
-            body.append(f"C {a[0]:.1f} {a[1]:.1f} {b[0]:.1f} {b[1]:.1f} {c[0]:.1f} {c[1]:.1f}")
-        return head + " " + " ".join(body)
-
-    low = [-t / 2 for t in totals]
-    for gi, g in enumerate(groups):
-        high = [low[i] + cell.get((xs[i], g), 0) for i in range(len(xs))]
-        fwd = [(X(i), Y(low[i])) for i in range(len(xs))]
-        back = [(X(i), Y(high[i])) for i in range(len(xs) - 1, -1, -1)]
-        col = pal[gi % len(pal)]
-        parts.append(f'<path d="{smooth(fwd)} {smooth(back).replace("M", "L", 1)} Z" fill="{col}" fill-opacity="0.82"/>')
-        low = high
-    _cat_labels(parts, t, xs, [X(i) for i in range(len(xs))], oy + ph + 16, len(xs) > 6)
-    _legend(parts, t, [(pal[i % len(pal)], g) for i, g in enumerate(groups)], ox, H - 34)
-    return _done(parts, opt, W, H, len(xs) * len(groups))
-
-
-def _c_funnel(spec, rows, opt):
-    c = _need(rows, [("cat", opt["label"] or opt["x"]), ("val", opt["val"] or opt["y"])])
-    items = _shares(rows, c["cat"], c["val"])
-    _cap(None, len(items), 8, "stages", opt["unbounded"])
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(240, len(items) * 56), ox=120, right=80)
-    first = items[0][1] or 1
-    band = ph / len(items)
-    cx = ox + pw / 2
-    prev = items[0][1]
-    for i, (name, val) in enumerate(items):
-        w0 = pw * (prev / first)
-        w1 = pw * (val / first)
-        y0 = oy + i * band
-        y1 = y0 + band - 8
-        col = t["accent"] if _hit(opt["highlights"], name) else t["link"]
-        parts.append(
-            f'<polygon points="{cx - w0 / 2:.1f},{y0:.1f} {cx + w0 / 2:.1f},{y0:.1f} {cx + w1 / 2:.1f},{y1:.1f} {cx - w1 / 2:.1f},{y1:.1f}" fill="{col}" fill-opacity="{0.9 - i * 0.08:.2f}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{(y0 + y1) / 2 + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="end">{esc(_short(name, 16))}</text>')
-        if opt["markers"]:
-            parts.append(
-                f'<text x="{cx:.1f}" y="{(y0 + y1) / 2 + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["card"]}" text-anchor="middle">{val / first * 100:.0f}%</text>')
-        prev = val
-    return _done(parts, opt, W, H, len(items))
-
-
-def _c_combo(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("bar", opt["a"] or opt["val"]), ("line", opt["b"] or opt["y"])])
-    items = []
-    for r in rows:
-        try:
-            items.append((str(r.get(c["x"]) or ""), _f(r, c["bar"]), _f(r, c["line"])))
-        except (TypeError, ValueError):
-            continue
-    if not items:
-        raise SpecError("combo needs x, bar, and line")
-    _cap(None, len(items), 24, "points", opt["unbounded"])
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 300, right=72, bottom=76)
-    bars = [b for _, b, _ in items]
-    lines = [v for _, _, v in items]
-    y0 = axis_ticks(*_domain(bars))
-    y1 = nice_ticks(*_domain(lines))
-    s0 = (y0[-1] - y0[0]) or 1
-    s1 = (y1[-1] - y1[0]) or 1
-
-    def Y0(v):
-        return oy + ph - (v - y0[0]) / s0 * ph
-
-    def Y1(v):
-        return oy + ph - (v - y1[0]) / s1 * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy}" x2="{ox}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox + pw}" y1="{oy}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    for v in y0:
-        y = Y0(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    for v in y1:
-        parts.append(
-            f'<text x="{ox + pw + 8}" y="{Y1(v) + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}">{fmt_tick(v)}</text>')
-    slot = pw / len(items)
-    bw = min(28, slot * 0.5)
-    centers = []
-    d = []
-    for i, (name, bar, line) in enumerate(items):
-        x = ox + (i + 0.5) * slot
-        centers.append(x)
-        top = Y0(max(bar, 0))
-        parts.append(
-            f'<rect x="{x - bw / 2:.1f}" y="{top:.1f}" width="{bw:.1f}" height="{max(1, oy + ph - top):.1f}" fill="{t["link"]}" fill-opacity="0.85"/>')
-        d.append(f'{"M" if i == 0 else "L"} {x:.1f} {Y1(line):.1f}')
-    parts.append(f'<path d="{" ".join(d)}" fill="none" stroke="{t["accent"]}" stroke-width="1.8"/>')
-    if opt["markers"]:
-        for i, (name, bar, line) in enumerate(items):
-            _dot(parts, t, centers[i], Y1(line), 3.4, t["accent"], True, _hit(opt["highlights"], name))
-    _cat_labels(parts, t, [it[0] for it in items], centers, oy + ph + 16, len(items) > 6)
-    _legend(parts, t, [(t["link"], "bar"), (t["accent"], "line")], ox, H - 34)
-    return _done(parts, opt, W, H, len(items))
-
-
-def _c_quadrant(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("y", opt["y"])])
-    lab = _col(rows, opt["label"], "label")
-    pts = []
-    for r in rows:
-        try:
-            pts.append((str(r.get(lab) or "") if lab else "", _f(r, c["x"]), _f(r, c["y"])))
-        except (TypeError, ValueError):
-            continue
-    if not pts:
-        raise SpecError("quadrant needs numeric x and y")
-    _cap(None, len(pts), 40, "points", opt["unbounded"])
-    xs = [p[1] for p in pts]
-    ys = [p[2] for p in pts]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 320, bottom=56)
-    xt = nice_ticks(min(xs), max(xs) if max(xs) != min(xs) else min(xs) + 1)
-    yt = nice_ticks(min(ys), max(ys) if max(ys) != min(ys) else min(ys) + 1)
-    X, Y = _axes(parts, t, ox, oy, pw, ph, xt, yt, opt["grid"])
-
-    def mid(vals, ticks):
-        if min(vals) < 0 < max(vals):
-            return 0.0
-        return _quartiles(vals)[1]
-
-    mx, my = mid(xs, xt), mid(ys, yt)
-    parts.append(f'<line x1="{X(mx):.1f}" y1="{oy}" x2="{X(mx):.1f}" y2="{oy + ph}" stroke="{t["soft"]}" stroke-dasharray="4 3"/>')
-    parts.append(f'<line x1="{ox}" y1="{Y(my):.1f}" x2="{ox + pw}" y2="{Y(my):.1f}" stroke="{t["soft"]}" stroke-dasharray="4 3"/>')
-    for name, x, y in pts:
-        _dot(parts, t, X(x), Y(y), 4.2, t["link"], opt["markers"], _hit(opt["highlights"], name))
-        if name and (opt["markers"] or len(pts) <= 12):
-            tx = min(ox + pw - 4, X(x) + 8)
-            parts.append(
-                f'<text x="{tx:.1f}" y="{Y(y) - 6:.1f}" font-size="10" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(name, 18))}</text>')
-    return _done(parts, opt, W, H, len(pts))
-
-
-def _isolines(xs, ys, grid, levels):
-    segs = []
-    for j in range(len(ys) - 1):
-        for i in range(len(xs) - 1):
-            corners = []
-            ok = True
-            for dj, di in ((0, 0), (0, 1), (1, 1), (1, 0)):
-                z = grid[j + dj][i + di]
-                if z is None:
-                    ok = False
+        q1, med, q3, lo, hi, _ = _whiskers(vals)
+        wide = 1.06 * sd * len(vals) ** -0.2
+        at = [min(vals) + (max(vals) - min(vals)) * j / 40 for j in range(41)]
+        dens = [sum(math.exp(-0.5 * ((a - v) / wide) ** 2) for v in vals) for a in at]
+        side = [(half * d / max(dens), y(a)) for a, d in zip(at, dens)]
+        pts = [(x + w, py) for w, py in side] + [(x - w, py) for w, py in reversed(side)]
+        path(f, trail(pts) + " Z", col, 1.2, col, ' fill-opacity="0.22"')
+        line(f, x, y(lo), x, y(hi), "ink", 1.2)
+        rect(f, x - 5, y(q3), 10, y(q1) - y(q3), "card", "ink")
+        line(f, x - 5, y(med), x + 5, y(med), "ink", 2)
+    return finish(f, n, "each shape is as wide as its own peak")
+
+
+def _c_strip(opt):
+    f, y, groups, n = _by_group(opt)
+    room = f.pw / len(groups) * 0.45
+    for x, (name, vals) in zip(f.xs, groups.items()):
+        cap(opt, len(vals), "dots")
+        lit, placed, hidden = hit(f, name), [], 0
+        for v in sorted(vals):
+            py = y(v)
+            near = [(px, qy) for px, qy in placed[-120:] if py - 7 < qy < py + 7]
+            for k in range(2 * int(room / 3.5) + 1):
+                px = x + (k + 1) // 2 * 3.5 * (1 if k % 2 else -1)
+                if all((px - a) ** 2 + (py - b) ** 2 >= 47 for a, b in near):
                     break
-                corners.append((xs[i + di], ys[j + dj], z))
-            if not ok:
-                continue
-            for level in levels:
-                hits = []
-                for a, b in ((0, 1), (1, 2), (2, 3), (3, 0)):
-                    za, zb = corners[a][2], corners[b][2]
-                    if (za - level) == 0 and (zb - level) == 0:
-                        continue
-                    if (za - level) * (zb - level) < 0:
-                        t = (level - za) / (zb - za)
-                        hits.append((corners[a][0] + t * (corners[b][0] - corners[a][0]),
-                                     corners[a][1] + t * (corners[b][1] - corners[a][1])))
-                if len(hits) >= 2:
-                    segs.append((hits[0], hits[1], level))
-                if len(hits) == 4:
-                    segs.append((hits[2], hits[3], level))
-    return segs
+            else:
+                px, hidden = x, hidden + 1
+            placed.append((px, py))
+            f.parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="3.4" fill="{f.t["accent" if lit else "link"]}" fill-opacity="0.75"/>')
+        if hidden:
+            opt["warn"].append({"msg": f"{hidden} dots of {name!r} lie on others: more equal values than fit side by side",
+                                "fix": "chart violin or box shows this many values better"})
+    return finish(f, n)
 
 
-def _c_contour(spec, rows, opt):
-    c = _need(rows, [("x", opt["x"]), ("y", opt["y"]), ("z", opt["val"])])
-    pts = []
+# --- shares and grids ---
+
+def _c_pie(opt):
+    rows = table(opt)
+    no_repeats(rows, lambda r: r["cat"], "slice")
+    refuse(rows, lambda r: r["val"] < 0, "a slice below 0", "a share can't be negative; use bar or waterfall")
+    cap(opt, len(rows), "slices")
+    total = sum(r["val"] for r in rows)
+    if total == 0:
+        raise SpecError("every slice is 0", "a pie needs at least one value above 0")
+    color = colors(opt, [r["cat"] for r in rows])
+    names = min(200, max(_text_w(r["cat"], 12) for r in rows) + 2)
+    f = begin(opt, max(260, len(rows) * 24 + 20), left=40, right=40, W=room(opt, 470 + names), least=max(180, len(rows) * 24))
+    cy, r0 = f.oy + f.ph / 2, min(f.ph / 2 - 10, (f.W - 310 - names) / 2) if opt["width"] else 120
+    cx, a = f.ox + r0 + 40, -math.pi / 2
+    for i, r in enumerate(rows):
+        share, col = r["val"] / total, color[r["cat"]]
+        b = a + share * math.tau
+        if share > 0.9999:
+            f.parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r0:g}" fill="{col}"/>')
+        elif share:
+            (x0, y0), (x1, y1) = ((cx + r0 * math.cos(v), cy + r0 * math.sin(v)) for v in (a, b))
+            path(f, f"M {cx:.1f} {cy:.1f} L {x0:.1f} {y0:.1f} A {r0:g} {r0:g} 0 {int(share > 0.5)} 1 {x1:.1f} {y1:.1f} Z", "paper", 1.2, col)
+        a = b
+        y = cy + (i - (len(rows) - 1) / 2) * 24
+        x = cx + r0 + 60
+        said = f"{fmt_value(r['val'])} · {'under 1' if 0 < share < 0.005 else f'{share * 100:.0f}'}%"
+        rect(f, x, y - 9, 11, 11, col)
+        text(f, x + 20, y + 1, fit(f, r["cat"], f.W - x - 170, 12), 12)
+        text(f, f.W - 40, y + 1, said, 12, "muted", "end")
+    return finish(f, len(rows), f"total {fmt_value(total)}")
+
+
+def _c_treemap(opt):
+    rows = table(opt)
     for r in rows:
-        try:
-            pts.append((_f(r, c["x"]), _f(r, c["y"]), _f(r, c["z"])))
-        except (TypeError, ValueError):
-            continue
-    if len(pts) < 4:
-        raise SpecError("contour needs at least 4 x, y, z rows")
-    _cap(None, len(pts), 400, "points", opt["unbounded"])
-    xs = [p[0] for p in pts]
-    ys = [p[1] for p in pts]
-    zs = [p[2] for p in pts]
-    nx = ny = 8
-    lo_x, hi_x, lo_y, hi_y = min(xs), max(xs), min(ys), max(ys)
-    if hi_x == lo_x:
-        hi_x += 1
-    if hi_y == lo_y:
-        hi_y += 1
-    acc = [[[] for _ in range(nx)] for _ in range(ny)]
-    for x, y, z in pts:
-        i = min(nx - 1, int((x - lo_x) / (hi_x - lo_x) * nx))
-        j = min(ny - 1, int((y - lo_y) / (hi_y - lo_y) * ny))
-        acc[j][i].append(z)
-    grid = [[(sum(cell) / len(cell) if cell else None) for cell in row] for row in acc]
-    known = [z for row in grid for z in row if z is not None]
-    levels = []
-    if known and max(known) != min(known):
-        levels = [min(known) + (max(known) - min(known)) * (k + 1) / 5 for k in range(4)]
-    gx = [lo_x + (hi_x - lo_x) * (i + 0.5) / nx for i in range(nx)]
-    gy = [lo_y + (hi_y - lo_y) * (j + 0.5) / ny for j in range(ny)]
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 320)
-    X, Y = _axes(parts, t, ox, oy, pw, ph, nice_ticks(lo_x, hi_x), nice_ticks(lo_y, hi_y), opt["grid"])
-    segs = _isolines(gx, gy, grid, levels)
-    pal = series_palette(t)
-    for a, b, level in segs:
-        u = 0 if not levels else levels.index(level) / max(len(levels) - 1, 1)
-        parts.append(
-            f'<line x1="{X(a[0]):.1f}" y1="{Y(a[1]):.1f}" x2="{X(b[0]):.1f}" y2="{Y(b[1]):.1f}" stroke="{_heat_color(t, u)}" stroke-width="1.6"/>')
-    if opt["markers"] and len(pts) <= 80:
-        for x, y, z in pts:
-            _dot(parts, t, X(x), Y(y), 2.4, t["ink"], True, False)
-    return _done(parts, opt, W, H, len(pts), f"{len(levels)} levels" if levels else "flat field")
+        r["id"] = r["name"]
+    refuse(rows, lambda r: (r["val"] or 0) < 0, "a value below 0", "an area can't be negative")
+    nodes, roots = tree_of(rows)
+    cap(opt, len(nodes), "nodes")
+    missing = [n.name for n in nodes if not n.kids and n.it["val"] is None]
+    if missing:
+        opt["warn"].append({"msg": f"{len(missing)} left out: no value for {', '.join(missing[:3])}", "fix": "give each leaf a val"})
 
+    def add(n):
+        n.sum = sum(add(k) for k in n.kids) if n.kids else n.it["val"] or 0
+        if n.kids and n.it["val"] and abs(n.it["val"] - n.sum) > 1e-6 * max(1, n.sum):
+            opt["warn"].append({"msg": f"{n.name} says {fmt_value(n.it['val'])} but what is in it adds up to {fmt_value(n.sum)}, which is drawn",
+                                "fix": "leave its val blank, or add the rest as a leaf"})
+        return n.sum
+    total = sum(add(n) for n in roots)
+    if not total:
+        raise SpecError("every value is 0 or blank", "a treemap needs at least one leaf above 0")
+    tops = roots
+    while len(tops) == 1 and tops[0].kids:  # a lone root says nothing: color by what it holds
+        tops = tops[0].kids
+    color = colors(opt, [n.name for n in tops])
+    f = begin(opt, 360, left=28, right=28, key=[(color[n.name], f"{n.name} {fmt_value(n.sum)}") for n in tops] if any(n.kids for n in tops) else ())
 
-def _json(spec):
-    if not isinstance(spec, dict):
-        raise SpecError("this chart reads a JSON spec")
-    return spec
-
-
-def _c_dag(spec, rows, opt):
-    spec = _json(spec)
-    nodes, edges = spec.get("nodes") or [], spec.get("edges") or []
-    opt = dict(opt, spec=spec)
-    parts, pos, W, H = _linked(opt, nodes, edges, 12, 24)
-    _paint_boxes(parts, opt["t"], pos, _focals(nodes))
-    _draw_links(parts, opt["t"], pos, edges)
-    return _done(parts, opt, W, H, len(nodes))
-
-
-def _force_pos(nodes, edges, W, top, height):
-    import math
-    ids = [n["id"] for n in nodes]
-    pos = {}
-    for i, n in enumerate(nodes):
-        ang = math.tau * i / max(len(nodes), 1)
-        pos[n["id"]] = [W / 2 + 150 * math.cos(ang), top + height / 2 + 100 * math.sin(ang)]
-    links = [(e.get("from"), e.get("to")) for e in edges if e.get("from") in pos and e.get("to") in pos]
-    for _ in range(80):
-        force = {i: [0.0, 0.0] for i in ids}
-        for a in range(len(ids)):
-            for b in range(a + 1, len(ids)):
-                ia, ib = ids[a], ids[b]
-                dx, dy = pos[ia][0] - pos[ib][0], pos[ia][1] - pos[ib][1]
-                dist = math.hypot(dx, dy) or 0.1
-                f = 800.0 / (dist * dist)
-                force[ia][0] += f * dx / dist
-                force[ia][1] += f * dy / dist
-                force[ib][0] -= f * dx / dist
-                force[ib][1] -= f * dy / dist
-        for a, b in links:
-            dx, dy = pos[b][0] - pos[a][0], pos[b][1] - pos[a][1]
-            dist = math.hypot(dx, dy) or 0.1
-            f = (dist - 90) * 0.05
-            force[a][0] += max(-12, min(12, f * dx / dist))
-            force[a][1] += max(-12, min(12, f * dy / dist))
-            force[b][0] -= max(-12, min(12, f * dx / dist))
-            force[b][1] -= max(-12, min(12, f * dy / dist))
-        for i in ids:
-            pos[i][0] = min(W - 46, max(46, pos[i][0] + max(-12, min(12, force[i][0]))))
-            pos[i][1] = min(top + height - 16, max(top + 8, pos[i][1] + max(-12, min(12, force[i][1]))))
-    return pos
-
-
-def _c_force(spec, rows, opt, colored=False):
-    spec = _json(spec)
-    nodes, edges = _with_ids(spec.get("nodes") or []), spec.get("edges") or []
-    unbounded = _open_budget(spec, opt["unbounded"])
-    _cap(spec, len(nodes), 40, "nodes", unbounded)
-    _cap(spec, len(edges), 80, "edges", unbounded)
-    if len(nodes) < 1:
-        raise SpecError("need at least one node")
-    hh = _hh(opt["title"], opt["sub"])
-    W, top, height = 760, hh + 20, 420
-    H = top + height + 40
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    t = opt["t"]
-    pos = _force_pos(nodes, edges, W, top, height)
-    pal = series_palette(t)
-    kinds = _ordered(str(n.get("kind") or "") for n in nodes) if colored else []
-    kcol = {k: pal[i % len(pal)] for i, k in enumerate(kinds)}
-    by = {n["id"]: n for n in nodes}
-    for e in edges:
-        if e.get("from") in pos and e.get("to") in pos:
-            a, b = pos[e["from"]], pos[e["to"]]
-            parts.append(
-                f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}" stroke="{t["muted"]}" stroke-width="1.2"/>')
-    for n in nodes:
-        x, y = pos[n["id"]]
-        focal = n["id"] in _focals(nodes)
-        if colored:
-            fill = t["accent"] if focal else kcol.get(str(n.get("kind") or ""), t["link"])
+    def lay(ns, x, y, w, h, col, above):
+        ns = sorted((n for n in ns if n.sum), key=lambda n: -n.sum)
+        if not ns:
+            return
+        if len(ns) == 1:
+            n = ns[0]
+            if n.kids:
+                return lay(n.kids, x, y, w, h, color.get(n.name, col) if n in tops else col, above + [n.name] if n not in tops else [])
+            col = color[n.name] if n in tops else col
+            rect(f, x, y, w, h, "accent" if hit(f, n.name) else col, "paper", 1.5, ' fill-opacity="0.85"')
+            name = " / ".join(above + [n.name])
+            if _text_w(n.name, 11) + 12 <= w and h >= 20:
+                text(f, x + 6, y + 15, name if _text_w(name, 11) + 12 <= w else n.name, 11, _on(f, col))
+                if opt["markers"] and h >= 34 and _text_w(fmt_value(n.sum), 10) + 12 <= w:
+                    text(f, x + 6, y + 29, fmt_value(n.sum), 10, _on(f, col))
+            else:
+                f.cut.append(n.name)
+            return
+        half, cum, i = sum(n.sum for n in ns) / 2, ns[0].sum, 1
+        while i < len(ns) - 1 and cum + ns[i].sum <= half:
+            cum += ns[i].sum
+            i += 1
+        u = cum / (half * 2)
+        if w >= h:
+            lay(ns[:i], x, y, w * u, h, col, above), lay(ns[i:], x + w * u, y, w * (1 - u), h, col, above)
         else:
-            fill = t["accent"] if focal else t["link"]
-        parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="16" fill="{fill}" stroke="{t["card"]}" stroke-width="1.4"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 28:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n.get("name") or n["id"], 16))}</text>')
-    if colored and len(kinds) > 1:
-        _legend(parts, t, [(kcol[k], k or "kind") for k in kinds], 36, H - 34)
-    return _done(parts, opt, W, H, len(nodes))
+            lay(ns[:i], x, y, w, h * u, col, above), lay(ns[i:], x, y + h * u, w, h * (1 - u), col, above)
+    lay(tops, f.ox, f.oy, f.pw, f.ph, "link", [])
+    return finish(f, sum(not n.kids for n in nodes), f"total {fmt_value(total)}")
 
 
-def _c_kg(spec, rows, opt):
-    return _c_force(spec, rows, opt, colored=True)
+def _on(f, col):
+    """Ink or paper, whichever reads on col."""
+    def light(c):
+        r, g, b = (int(c.lstrip("#")[i:i + 2], 16) for i in (0, 2, 4))
+        return 0.3 * r + 0.59 * g + 0.11 * b
+    lum = light(f.t.get(col, col))
+    return max((f.t["ink"], f.t["card"]), key=lambda c: abs(light(c) - lum))
 
 
-def _c_radial(spec, rows, opt):
-    import math
-    from collections import defaultdict, deque
-    spec = _json(spec)
-    nodes, edges = _with_ids(spec.get("nodes") or []), spec.get("edges") or []
-    unbounded = _open_budget(spec, opt["unbounded"])
-    _cap(spec, len(nodes), 24, "nodes", unbounded)
-    if not nodes:
-        raise SpecError("radial needs nodes")
-    adj = defaultdict(list)
-    deg = defaultdict(int)
-    for e in edges:
-        if e.get("from") in {n["id"] for n in nodes} and e.get("to") in {n["id"] for n in nodes}:
-            adj[e["from"]].append(e["to"])
-            adj[e["to"]].append(e["from"])
-            deg[e["from"]] += 1
-            deg[e["to"]] += 1
-    root = spec.get("root") or max(nodes, key=lambda n: deg[n["id"]])["id"]
-    ring = {root: 0}
-    q = deque([root])
-    while q:
-        cur = q.popleft()
-        for nxt in adj[cur]:
-            if nxt not in ring:
-                ring[nxt] = ring[cur] + 1
-                q.append(nxt)
-    extra = max(ring.values(), default=0) + 1
+def _grid(opt, rows, ph=36, key=()):
+    """A figure of cells: r["y"] down the left and r["x"] along the bottom. Returns f and each cell's box by (x, y)."""
+    no_repeats(rows, lambda r: (r["x"], r["y"]), "cell")
+    xs, ys = ordered(r["x"] for r in rows), ordered(r["y"] for r in rows)
+    cap(opt, len(xs) * len(ys), "cells")
+    left = gutter(ys)
+    f = begin(opt, len(ys) * ph, left=left, right=28, cats=xs, key=key, extra=30 if not key else 0, least=len(ys) * 22)
+    ph = f.ph / len(ys)
+    w = f.pw / len(xs)
+    for i, y in enumerate(ys):
+        text(f, f.ox - 10, f.oy + (i + 0.5) * ph + 4, fit(f, y, left - 18, 11), 11, "ink", "end")
+    return f, {(x, y): (f.ox + i * w + 1, f.oy + j * ph + 1, w - 2, ph - 2) for i, x in enumerate(xs) for j, y in enumerate(ys)}
+
+
+def _c_heatmap(opt):
+    rows = table(opt)
+    f, cells = _grid(opt, rows)
+    lo, hi = min(r["val"] for r in rows), max(r["val"] for r in rows)
+    color = heat(f.t, lo, hi)
+    said = {(r["x"], r["y"]): fmt_value(r["val"]) for r in rows}
+    w = next(iter(cells.values()))[2]
+    write = opt["markers"] and max(_text_w(s, 10) for s in said.values()) + 4 <= w
+    for r in rows:
+        x, y, _, h = cells.pop((r["x"], r["y"]))
+        col, dark = color(r["val"])
+        rect(f, x, y, w, h, col, "accent" if hit(f, r["x"], r["y"]) else None, 2)
+        if write:
+            text(f, x + w / 2, y + h / 2 + 4, said[r["x"], r["y"]], 10, "card" if dark else "ink", "middle")
+    for x, y, _, h in cells.values():
+        rect(f, x, y, w, h, "none", "rule")
+    ramp(f, f.ox, f.below + 10, lo, hi)
+    return finish(f, len(rows), f"{len(cells)} empty cells have no row" if cells else "")
+
+
+def _c_status(opt):
+    rows = table(opt)
+    known = {"ok": "ok", "up": "ok", "good": "ok", "warn": "warn", "warning": "warn", "down": "down", "bad": "down",
+             "fail": "down", "failed": "down", "other": "other"}
+    refuse(rows, lambda r: r["state"].lower() not in known, "a state that is none of ok, warn, down, other",
+           "use one of those; other is for anything else")
+    look = {"ok": "link", "warn": "accent", "down": "ink", "other": "card"}
+    rows = [dict(r, x=r["col"], y=r["row"]) for r in rows]
+    f, cells = _grid(opt, rows, key=[(opt["t"][look[s]], s) for s in look])
+    for r in rows:
+        x, y, w, h = cells[r["x"], r["y"]]
+        s = known[r["state"].lower()]
+        rect(f, x + 1, y + 1, w - 2, h - 2, look[s], "accent" if hit(f, r["x"], r["y"], s) else "rule", 1, ' rx="3"')
+        if w >= 40:
+            text(f, x + w / 2, y + h / 2 + 4, s, 10, _on(f, f.t[look[s]]), "middle")
+    return finish(f, len(rows))
+
+
+def _c_calendar(opt):
+    rows = table(opt)
+    for r in rows:
+        r["date"] = int(r["date"])
+    no_repeats(rows, lambda r: say_date(r["date"]), "day")
+    first = min(r["date"] for r in rows)
+    first -= (first - 1) % 7  # the Monday of the first week: day 1 of year 1 was one
+    last = max(r["date"] for r in rows)
+    weeks = (last - first) // 7 + 1
+    cap(opt, weeks, "weeks")
+    f = begin(opt, 7 * 17, left=56, right=28, W=room(opt, 90 + weeks * 17), extra=36, yname=" ", least=FIXED)
+    lo, hi = min(r["val"] for r in rows), max(r["val"] for r in rows)
+    color, val = heat(f.t, lo, hi), {r["date"]: r["val"] for r in rows}
+    for i in (0, 2, 4):
+        text(f, f.ox - 6, f.oy + i * 17 + 11, ("Mon", "", "Wed", "", "Fri")[i], 10, "muted", "end")
+    end = -40
+    for v, lab in date_ticks(first, last + 1, weeks / 4.3 + 2) if weeks > 6 else [(first, say_date(first))]:
+        x = f.ox + (v - first) // 7 * 17
+        if x - end >= 6:
+            text(f, x, f.oy - 8, lab, 10, "muted")
+            end = x + _text_w(lab, 10)
+    for d in range(first, last + 1):
+        x, y = f.ox + (d - first) // 7 * 17, f.oy + (d - first) % 7 * 17
+        rect(f, x, y, 14, 14, color(val[d])[0] if d in val else "none", None if d in val else "rule", 1, ' rx="2"')
+    ramp(f, f.ox, f.below + 12, lo, hi, 120)
+    return finish(f, len(rows), f"{say_date(min(val))} to {say_date(last)}; an outline is a day without a row")
+
+
+def _c_radar(opt):
+    rows = table(opt)
+    no_repeats(rows, lambda r: (r["axis"], r["series"]), "value")
+    axes, names = ordered(r["axis"] for r in rows), ordered(r["series"] for r in rows)
+    if len(axes) < 3:
+        raise SpecError(f"radar needs 3 axes or more, got {len(axes)}", "use bar for one or two")
+    cap(opt, len(axes), "axes")
+    cap(opt, len(names), "series")
+    val = {(r["axis"], r["series"]): r["val"] for r in rows}
+    gaps = [f"{a} of {n}" for n in names for a in axes if (a, n) not in val]
+    if gaps:
+        opt["warn"].append({"msg": f"no value for {', '.join(gaps[:4])}{' ...' if len(gaps) > 4 else ''}: the outline is open there",
+                            "fix": "add the rows"})
+    color = colors(opt, names)
+    f = begin(opt, 380, left=40, right=40, W=room(opt, 480), key=[(color[n], n) for n in names] if len(names) > 1 else ())
+    ticks = ticks_for(list(val.values()), zero=True)
+    cx, cy = f.W / 2, f.oy + f.ph / 2 + 4
+    far = min((f.ph - 80) / 2, f.W / 2 - 90)
+    r = scale(ticks[0], ticks[-1], 0, far)
+
+    def at(i, v):
+        a = -math.pi / 2 + i * math.tau / len(axes)
+        return cx + r(v) * math.cos(a), cy + r(v) * math.sin(a)
+    for i, a in enumerate(axes):
+        x, y = at(i, ticks[-1])
+        line(f, cx, cy, x, y, "rule")
+        dx, dy = (x - cx) / far, (y - cy) / far
+        text(f, x + dx * 14, y + dy * 14 + 4, fit(f, a, f.W / 2 - far - 30 if abs(dx) > 0.3 else 240, 11), 11, "ink",
+             "middle" if abs(dx) < 0.3 else "start" if dx > 0 else "end")
+    for v, lab in zip(ticks, tick_labels(ticks)):
+        path(f, trail([at(i, v) for i in range(len(axes))]) + " Z", "rule", 1)
+        text(f, cx + 4, at(0, v)[1] + 11, lab, 10, "muted")
+    for n in names:
+        pts = [at(i, val[a, n]) if (a, n) in val else None for i, a in enumerate(axes)]
+        if None not in pts:
+            path(f, trail(pts) + " Z", color[n], 1.8, color[n], ' fill-opacity="0.14"')
+        else:
+            for p, q in zip(pts, pts[1:] + pts[:1]):
+                if p and q:
+                    path(f, trail([p, q]), color[n], 1.8)
+        for p in pts:
+            if p:
+                dot(f, *p, 3.2, color[n])
+    return finish(f, len(rows))
+
+
+# --- flows ---
+
+def _c_sankey(opt):
+    rows = table(opt)
+    refuse(rows, lambda r: r["val"] <= 0, "a flow of 0 or less", "leave the row out, or turn src and dst round")
+    refuse(rows, lambda r: r["src"] == r["dst"], "a flow from a node to itself", "leave it out")
+    cap(opt, len(rows), "links")
+    names = ordered(n for r in rows for n in (r["src"], r["dst"]))
+    col = {}
+    left = list(names)
+    while left:  # a node stands one column past the last one that feeds it
+        ready = [n for n in left if all(r["src"] in col for r in rows if r["dst"] == n)]
+        if not ready:
+            raise SpecError(f"the flows run in a circle through {', '.join(left[:4])}", "a sankey goes one way: rename the later stage, or use flow")
+        for n in ready:
+            col[n] = max((col[r["src"]] + 1 for r in rows if r["dst"] == n), default=0)
+        left = [n for n in left if n not in col]
+    cols = [[n for n in names if col[n] == c] for c in range(max(col.values()) + 1)]
+    for _ in range(6):  # put each node level with what it is joined to, so ribbons cross less
+        for near, far, order in (("dst", "src", cols[1:]), ("src", "dst", cols[-2::-1])):
+            for c in order:
+                place = {n: i / len(k) for k in cols for i, n in enumerate(k)}
+
+                def level(n):
+                    ws = [(place[r[far]], r["val"]) for r in rows if r[near] == n]
+                    return sum(p * w for p, w in ws) / sum(w for _, w in ws) if ws else place[n]
+                c.sort(key=level)
+    out = {n: sum(r["val"] for r in rows if r["src"] == n) for n in names}
+    into = {n: sum(r["val"] for r in rows if r["dst"] == n) for n in names}
+    weight = {n: max(out[n], into[n]) for n in names}
+    lw = [gutter(cols[c], 12, 200) + 10 for c in (0, -1)]
+    f = begin(opt, max(300, 30 * max(map(len, cols))), left=lw[0], right=lw[1], W=room(opt, max(sum(lw) + len(cols) * 90, 0 if opt["width"] else 160 + len(cols) * 210), 780), least=max(140, 24 * max(map(len, cols))))
+    gap, nw = 14, 12
+    k = min((f.ph - gap * (len(c) - 1)) / sum(weight[n] for n in c) for c in cols)
+    top, at = {}, {}
+    for i, c in enumerate(cols):
+        y = f.oy + (f.ph - sum(weight[n] * k for n in c) - gap * (len(c) - 1)) / 2
+        for n in c:
+            top[n], at[n] = y, f.ox + i * (f.pw - nw) / (len(cols) - 1)
+            y += weight[n] * k + gap
+    sources = [n for n in names if out[n]]
+    color = colors(opt, sources)
+    ends = {}
+    for side, other in (("src", "dst"), ("dst", "src")):
+        used = dict(top)
+        for r in sorted(rows, key=lambda r: top[r[other]]):
+            ends[r["_at"], side] = used[r[side]]
+            used[r[side]] += r["val"] * k
+    for r in rows:
+        x0, x1, h = at[r["src"]] + nw, at[r["dst"]], r["val"] * k
+        a, b, m = ends[r["_at"], "src"], ends[r["_at"], "dst"], (x0 + x1) / 2
+        lit = hit(f, r["src"], r["dst"])
+        path(f, f"M {x0:.1f} {a:.1f} C {m:.1f} {a:.1f} {m:.1f} {b:.1f} {x1:.1f} {b:.1f} L {x1:.1f} {b + h:.1f} "
+                f"C {m:.1f} {b + h:.1f} {m:.1f} {a + h:.1f} {x0:.1f} {a + h:.1f} Z",
+             fill="accent" if lit else color[r["src"]], extra=' fill-opacity="0.55"')
+    for n in names:
+        x, y, h = at[n], top[n], weight[n] * k
+        rect(f, x, y, nw, h, "ink")
+        said = f"{n} {fmt_value(weight[n])}" if opt["markers"] else n
+        if col[n] == 0 or col[n] == len(cols) - 1:
+            first = col[n] == 0
+            text(f, x - 10 if first else x + nw + 10, y + h / 2 + 4, fit(f, said, lw[0 if first else 1] - 24, 12), 12, "ink",
+                 "end" if first else "start")
+        else:
+            text(f, x + nw + 8, y + h / 2 + 4, said, 12, "ink", "start", f' stroke="{f.t["paper"]}" stroke-width="3.5" paint-order="stroke fill"')
+    return finish(f, len(rows))
+
+
+def _box(f, x, y, w, h, node, name, sub="", lit=False):
+    """A named box centered on x, y. Its name wraps to two lines."""
+    rect(f, x - w / 2, y - h / 2, w, h, "accent_tint" if lit else "card", "accent" if lit else "ink", 1.5 if lit else 1.1,
+         f' rx="2" data-node="{esc(node)}" data-label="{esc(name)}"')
+    lines = _wrap_px(name, w - 14, 12, max_lines=1 if sub else 2)
+    if lines and lines[-1].endswith("…"):
+        f.cut.append(name)
+    rows = [(s, 12, "ink") for s in lines] + ([(fit(f, sub, w - 12, 10), 10, "muted")] if sub else [])
+    for i, (s, size, col) in enumerate(rows):
+        text(f, x, y + (i - (len(rows) - 1) / 2) * 15 + 4, s, size, col, "middle")
+
+
+def _c_tree(opt):
+    rows = table(opt)
+    nodes, roots = tree_of(rows)
+    cap(opt, len(nodes), "nodes")
+    slots = [0]
+
+    def place(n, depth):
+        n.depth = depth
+        for k in n.kids:
+            place(k, depth + 1)
+        if n.kids:
+            n.slot = (n.kids[0].slot + n.kids[-1].slot) / 2
+        else:
+            n.slot = slots[0]
+            slots[0] += 1
+    for n in roots:
+        place(n, 0)
+    bw, bh, gap = 130, 44, 92 if any(r["edge"] for r in rows) else 78
+    pitch = bw + 20
+    W = room(opt, slots[0] * pitch + 36)
+    f = begin(opt, max(n.depth for n in nodes) * gap + bh, left=28, right=28, W=W, least=FIXED)
+    x0 = (W - (slots[0] - 1) * pitch) / 2
     for n in nodes:
-        ring.setdefault(n["id"], extra)
-    groups = defaultdict(list)
+        n.x, n.y = x0 + n.slot * pitch, f.oy + n.depth * gap + bh / 2
     for n in nodes:
-        groups[ring[n["id"]]].append(n)
-    hh = _hh(opt["title"], opt["sub"])
-    W, H = 760, hh + 500
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    t = opt["t"]
-    cx, cy = W / 2, hh + 250
-    pos = {}
-    for depth, group in groups.items():
-        rad = 0 if depth == 0 else 70 + depth * 78
-        for i, n in enumerate(group):
-            ang = -math.pi / 2 + math.tau * i / max(len(group), 1)
-            pos[n["id"]] = (cx + rad * math.cos(ang), cy + rad * math.sin(ang), n)
-    for e in edges:
-        if e.get("from") in pos and e.get("to") in pos:
-            a, b = pos[e["from"]], pos[e["to"]]
-            parts.append(
-                f'<line x1="{a[0]:.1f}" y1="{a[1]:.1f}" x2="{b[0]:.1f}" y2="{b[1]:.1f}" stroke="{t["muted"]}" stroke-width="1.2"/>')
-    foc = _focals(nodes)
-    for nid, (x, y, n) in pos.items():
-        col = t["accent"] if nid in foc or nid == root else t["link"]
-        parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="15" fill="{col}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 28:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n.get("name") or nid, 14))}</text>')
-    return _done(parts, opt, W, H, len(nodes))
-
-
-def _draw_hierarchy(opt, roots, org=False, edge_labels=False):
-    n = sum(1 for _ in _walk_tree(roots))
-    cap = 12 if org else 24
-    _cap(opt.get("spec"), n, cap, "nodes", opt["unbounded"])
-    if not roots:
-        raise SpecError("need a parent tree")
-    pos, leaves = _leaf_pos(roots)
-    pitch = 180 if org else 120
-    gap = 100 if org else 84
-    depth = _depth(roots)
-    bw, bh = (156, 52) if org else (108, 36)
-    margin = bw / 2 + 28
-    span = (leaves - 1) * pitch
-    W = max(760, int(span + margin * 2))
-    top = _hh(opt["title"], opt["sub"]) + 36
-    H = int(top + (depth - 1) * gap + bh + 70)
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    t = opt["t"]
-    origin = margin + max(0.0, (W - (span + margin * 2)) / 2)
-
-    def at(node):
-        x = origin + pos[id(node)][0] * pitch
-        y = top + pos[id(node)][1] * gap
-        return x, y
-
-    def walk(node):
-        x, y = at(node)
-        for child in node["children"]:
-            cx, cy = at(child)
-            mid = y + bh + (cy - (y + bh)) / 2
-            parts.append(
-                f'<path d="M {x:.1f} {y + bh:.1f} V {mid:.1f} H {cx:.1f} V {cy:.1f}" fill="none" stroke="{t["muted"]}" stroke-width="1.3"/>')
-            label = (child.get("raw") or {}).get("label") or ""
-            if edge_labels and label:
-                parts.append(
-                    f'<text x="{(x + cx) / 2:.1f}" y="{mid - 4:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{esc(_short(label, 16))}</text>')
-            walk(child)
-        sub = (node.get("raw") or {}).get("sub") or ""
-        hit = _hit(opt["highlights"], node["name"])
-        fill = t["accent_tint"] if hit else t["card"]
-        stroke = t["accent"] if hit else t["ink"]
-        parts.append(
-            f'<rect x="{x - bw / 2:.1f}" y="{y:.1f}" width="{bw}" height="{bh}" rx="2" fill="{fill}" stroke="{stroke}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + (22 if sub else bh / 2 + 4):.1f}" font-size="13" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(node["name"], 18))}</text>')
-        if sub:
-            parts.append(
-                f'<text x="{x:.1f}" y="{y + 38:.1f}" font-size="11" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{esc(_short(sub, 22))}</text>')
-
-    for root in roots:
-        walk(root)
-    return _done(parts, opt, W, H, n)
-
-
-def _c_tree(spec, rows, opt):
-    spec = _json(spec)
-    opt = dict(opt, spec=spec)
-    return _draw_hierarchy(opt, _tree_from(spec.get("nodes") or []))
-
-
-def _c_dtree(spec, rows, opt):
-    spec = _json(spec)
-    opt = dict(opt, spec=spec)
-    return _draw_hierarchy(opt, _tree_from(spec.get("nodes") or []), edge_labels=True)
-
-
-def _c_org(spec, rows, opt):
-    spec = _json(spec)
-    opt = dict(opt, spec=spec)
-    return _draw_hierarchy(opt, _tree_from(spec.get("nodes") or []), org=True)
-
-
-def _c_nested(spec, rows, opt):
-    spec = _json(spec)
-    roots = _tree_from(spec.get("nodes") or [])
-    n = sum(1 for _ in _walk_tree(roots))
-    _cap(spec, n, 20, "nodes", _open_budget(spec, opt["unbounded"]))
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 400, ox=28, right=28)
-    pal = series_palette(t)
-
-    def draw(node, x, y, w, h, depth, idx):
-        if depth > 4 or w < 8 or h < 8:
-            return
-        col = pal[idx % len(pal)]
-        parts.append(
-            f'<rect x="{x:.1f}" y="{y:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{t["card"]}" stroke="{col}" stroke-width="1.4"/>')
-        if w > 36 and h > 16:
-            parts.append(
-                f'<text x="{x + 8:.1f}" y="{y + 16:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(node["name"], int(max(w / 8, 4))))}</text>')
-        kids = node["children"]
-        if not kids or depth == 4:
-            return
-        rects = _partition([(c, c["val"]) for c in kids], x + 6, y + 24, max(4, w - 12), max(4, h - 30), True)
-        for i, (child, cx, cy, cw, ch) in enumerate(rects):
-            draw(child, cx, cy, cw, ch, depth + 1, idx + i + 1)
-
-    rects = _partition([(r, r["val"]) for r in roots], ox, oy, pw, ph, True)
-    for i, (node, x, y, w, h) in enumerate(rects):
-        draw(node, x, y, w, h, 1, i)
-    return _done(parts, opt, W, H, n)
-
-
-def _c_context(spec, rows, opt):
-    spec = _json(spec)
-    nodes, edges = _with_ids(spec.get("nodes") or []), spec.get("edges") or []
-    _cap(spec, len(nodes), 9, "nodes", _open_budget(spec, opt["unbounded"]))
-    people = [n for n in nodes if str(n.get("kind") or "") == "person"]
-    systems = [n for n in nodes if n not in people]
-    if not systems:
-        systems, people = people, []
-    hh = _hh(opt["title"], opt["sub"])
-    W, H = 760, max(420, hh + 80 + max(len(people), len(systems), 1) * 80)
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    parts.append(markers(opt["t"]))
-    t = opt["t"]
-    pos = {}
-    for i, n in enumerate(people):
-        pos[n["id"]] = (150, hh + 70 + i * 78, n)
-    for i, n in enumerate(systems):
-        pos[n["id"]] = (480, hh + 70 + i * 84, n)
-    foc = _focals(nodes)
-    for e in edges:
-        if e.get("from") not in pos or e.get("to") not in pos:
-            continue
-        x1, y1, _ = pos[e["from"]]
-        x2, y2, _ = pos[e["to"]]
-        parts.append(
-            f'<line x1="{x1 + 28:.1f}" y1="{y1:.1f}" x2="{x2 - 80:.1f}" y2="{y2:.1f}" stroke="{t["muted"]}" stroke-width="1.4" marker-end="url(#a)"/>')
-        if e.get("label"):
-            parts.append(arrow_label(t, (x1 + x2) / 2, (y1 + y2) / 2, str(e["label"]).upper()))
-    for n in people:
-        x, y, _ = pos[n["id"]]
-        parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="26" fill="{t["card"]}" stroke="{t["ink"]}" stroke-width="1.3"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n["name"], 10))}</text>')
-    for n in systems:
-        x, y, _ = pos[n["id"]]
-        focal = n["id"] in foc
-        _paint_one = focal
-        sw = "1.6" if focal else "1.2"
-        fill = t["accent_tint"] if focal else t["card"]
-        stroke = t["accent"] if focal else t["ink"]
-        parts.append(
-            f'<rect x="{x - 80:.1f}" y="{y - 28:.1f}" width="160" height="56" rx="8" fill="{fill}" stroke="{stroke}" stroke-width="{sw}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 4:.1f}" font-size="13" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n["name"], 18))}</text>')
-    return _done(parts, opt, W, H, len(nodes))
-
-
-def _c_uml(spec, rows, opt):
-    spec = _json(spec)
-    nodes, edges = _with_ids(spec.get("nodes") or []), spec.get("edges") or []
-    _cap(spec, len(nodes), 7, "classes", _open_budget(spec, opt["unbounded"]))
-    rev = [{"from": e.get("to"), "to": e.get("from")} for e in edges]
-    rank = _layers_of(nodes, rev)
-    from collections import defaultdict
-    rows_l = defaultdict(list)
+        for k in n.kids:
+            mid = n.y + bh / 2 + 16
+            d = f"M {n.x:.1f} {n.y + bh / 2:.1f} V {k.y - bh / 2:.1f}" if abs(n.x - k.x) < 0.1 else \
+                f"M {n.x:.1f} {n.y + bh / 2:.1f} V {mid:.1f} H {k.x:.1f} V {k.y - bh / 2:.1f}"
+            path(f, d, "muted", 1.3)
+            if k.it["edge"]:
+                text(f, k.x + 5, k.y - bh / 2 - 9, fit(f, k.it["edge"], bw / 2, 10), 10, "muted")
     for n in nodes:
-        rows_l[rank.get(n["id"], 0)].append(n)
-    hh = _hh(opt["title"], opt["sub"])
-    widest = max((len(v) for v in rows_l.values()), default=1)
-    W = max(760, 240 * (widest + 1))
-    def box_h(n):
-        return 36 + 14 * min(6, len(n.get("attrs") or [])) + 14 * min(6, len(n.get("methods") or [])) + 12
-    y = hh + 30
-    pos = {}
-    for key in sorted(rows_l):
-        row = rows_l[key]
-        h = max(box_h(n) for n in row)
-        for j, n in enumerate(row):
-            x = W * (j + 1) / (len(row) + 1)
-            pos[n["id"]] = (x, y, h, n)
-        y += h + 48
-    H = int(y + 40)
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    parts.append(markers(opt["t"]))
-    t = opt["t"]
-    for e in edges:
-        if e.get("from") not in pos or e.get("to") not in pos:
-            continue
-        x1, y1, h1, _ = pos[e["from"]]
-        x2, y2, h2, _ = pos[e["to"]]
-        inherit = str(e.get("kind") or "") == "inherit"
-        head = "none" if inherit else "url(#a)"
-        parts.append(
-            f'<path d="M {x1:.1f} {y1:.1f} V {(y1 + y2) / 2:.1f} H {x2:.1f} V {y2 + h2:.1f}" fill="none" stroke="{t["muted"]}" stroke-width="1.3" marker-end="{head}"/>')
-        if inherit:
-            parts.append(
-                f'<polygon points="{x2:.1f},{y2 + h2:.1f} {x2 - 7:.1f},{y2 + h2 + 12:.1f} {x2 + 7:.1f},{y2 + h2 + 12:.1f}" fill="{t["paper"]}" stroke="{t["ink"]}"/>')
-    for nid, (x, y0, h, n) in pos.items():
-        w = 180
-        parts.append(f'<rect x="{x - w / 2:.1f}" y="{y0:.1f}" width="{w}" height="{h}" fill="{t["card"]}" stroke="{t["ink"]}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y0 + 18:.1f}" font-size="13" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n.get("name") or nid, 20))}</text>')
-        parts.append(f'<line x1="{x - w / 2:.1f}" y1="{y0 + 28:.1f}" x2="{x + w / 2:.1f}" y2="{y0 + 28:.1f}" stroke="{t["rule"]}"/>')
-        yy = y0 + 44
-        for attr in (n.get("attrs") or [])[:6]:
-            parts.append(
-                f'<text x="{x - w / 2 + 8:.1f}" y="{yy:.1f}" font-size="11" font-family="{FONT}" fill="{t["muted"]}">{esc(_short(attr, 22))}</text>')
-            yy += 14
-        parts.append(f'<line x1="{x - w / 2:.1f}" y1="{yy - 6:.1f}" x2="{x + w / 2:.1f}" y2="{yy - 6:.1f}" stroke="{t["rule"]}"/>')
-        for method in (n.get("methods") or [])[:6]:
-            parts.append(
-                f'<text x="{x - w / 2 + 8:.1f}" y="{yy + 8:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(method, 22))}</text>')
-            yy += 14
-    return _done(parts, opt, W, H, len(nodes))
+        _box(f, n.x, n.y, bw, bh, n.it["id"], n.name, n.it["sub"], hit(f, n.name))
+    return finish(f, len(nodes))
 
 
-def _c_deploy(spec, rows, opt):
-    spec = _json(spec)
-    zones = spec.get("zones") or []
-    _cap(spec, len(zones), 3, "zones", _open_budget(spec, opt["unbounded"]))
-    if not zones:
-        raise SpecError("deploy needs zones")
-    tall = max(len(z.get("nodes") or []) for z in zones)
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(220, 70 + tall * 64), ox=28, right=28, bottom=40)
-    zw = pw / len(zones)
-    for i, zone in enumerate(zones):
-        x = ox + i * zw
-        parts.append(
-            f'<rect x="{x + 6:.1f}" y="{oy:.1f}" width="{zw - 12:.1f}" height="{ph:.1f}" rx="4" fill="{t["card"]}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{x + 16:.1f}" y="{oy + 20:.1f}" font-size="13" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(zone.get("name") or zone.get("id") or "zone", 18))}</text>')
-        for j, node in enumerate((zone.get("nodes") or [])[:8]):
-            parts.append(
-                f'<rect x="{x + 18:.1f}" y="{oy + 36 + j * 58:.1f}" width="{zw - 40:.1f}" height="46" rx="2" fill="{t["paper"]}" stroke="{t["ink"]}"/>')
-            parts.append(
-                f'<text x="{x + zw / 2:.1f}" y="{oy + 64 + j * 58:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(node.get("name") or node.get("id"), 16))}</text>')
-    return _done(parts, opt, W, H, len(zones))
-
-
-def _c_layers(spec, rows, opt):
-    spec = _json(spec)
-    layers = spec.get("layers") or []
-    _cap(spec, len(layers), 8, "layers", _open_budget(spec, opt["unbounded"]))
-    if not layers:
-        raise SpecError("layers needs a layers list")
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(200, len(layers) * 58), ox=28, right=28, bottom=36)
-    band = ph / len(layers)
-    for i, layer in enumerate(layers):
-        y = oy + i * band
-        parts.append(
-            f'<rect x="{ox:.1f}" y="{y + 4:.1f}" width="{pw:.1f}" height="{band - 8:.1f}" fill="{t["card"]}" stroke="{t["ink"]}"/>')
-        parts.append(
-            f'<text x="{ox + 16:.1f}" y="{y + band / 2 + 4:.1f}" font-size="14" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(layer.get("name") or "", 24))}</text>')
-        if layer.get("sub"):
-            parts.append(
-                f'<text x="{ox + pw - 16:.1f}" y="{y + band / 2 + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{esc(_short(layer["sub"], 28))}</text>')
-    return _done(parts, opt, W, H, len(layers))
-
-
-def _c_integration(spec, rows, opt):
-    spec = _json(spec)
-    nodes, edges = _with_ids(spec.get("nodes") or []), spec.get("edges") or []
-    _cap(spec, len(nodes), 9, "nodes", _open_budget(spec, opt["unbounded"]))
-    cols = {"source": [], "core": [], "consumer": []}
-    for n in nodes:
-        key = str(n.get("col") or "core")
-        cols[key if key in cols else "core"].append(n)
-    hh = _hh(opt["title"], opt["sub"])
-    tall = max(len(v) for v in cols.values())
-    W, H = 820, int(hh + 80 + max(tall, 1) * 90)
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    parts.append(markers(opt["t"]))
-    t = opt["t"]
-    xs = {"source": 170, "core": 410, "consumer": 650}
-    pos = {}
-    for key, group in cols.items():
-        for i, n in enumerate(group):
-            pos[n["id"]] = (xs[key], hh + 70 + i * 90, n)
-    _paint_boxes(parts, t, pos, _focals(nodes))
-    _draw_links(parts, t, pos, edges)
-    for key, x in xs.items():
-        parts.append(
-            f'<text x="{x:.1f}" y="{hh + 28:.1f}" font-size="11" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{key}</text>')
-    return _done(parts, opt, W, H, len(nodes))
-
-
-def _c_current(spec, rows, opt):
-    spec = _json(spec)
-    nodes = _with_ids(spec.get("nodes") or [])
-    _cap(spec, len(nodes), 18, "nodes", _open_budget(spec, opt["unbounded"]))
-    groups = _ordered(str(n.get("group") or "Other") for n in nodes)
-    hh = _hh(opt["title"], opt["sub"])
-    tall = max(sum(1 for n in nodes if str(n.get("group") or "Other") == g) for g in groups) if groups else 1
-    W = max(760, 200 * max(len(groups), 1) + 40)
-    H = int(hh + 70 + tall * 70)
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    t = opt["t"]
-    for i, g in enumerate(groups):
-        x = 30 + i * (W - 50) / max(len(groups), 1)
-        colw = (W - 50) / max(len(groups), 1)
-        parts.append(
-            f'<text x="{x + 12:.1f}" y="{hh + 28:.1f}" font-size="12" font-family="{FONT}" fill="{t["muted"]}">{esc(_short(g, 18))}</text>')
-        j = 0
-        for n in nodes:
-            if str(n.get("group") or "Other") != g:
-                continue
-            parts.append(
-                f'<rect x="{x + 8:.1f}" y="{hh + 42 + j * 64:.1f}" width="{colw - 24:.1f}" height="50" rx="2" fill="{t["card"]}" stroke="{t["ink"]}"/>')
-            parts.append(
-                f'<text x="{x + colw / 2:.1f}" y="{hh + 72 + j * 64:.1f}" font-size="13" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n["name"], 16))}</text>')
-            j += 1
-    return _done(parts, opt, W, H, len(nodes))
-
-
-def _many_card(card):
-    return str(card or "1").strip().lower() in ("*", "n", "m", "many", "*") or str(card or "").endswith("*") or str(card or "").endswith("n")
-
-
-def _crow(parts, t, x1, y1, x2, y2, many):
-    import math
-    dx, dy = x2 - x1, y2 - y1
-    length = math.hypot(dx, dy) or 1
-    ux, uy = dx / length, dy / length
-    px, py = -uy, ux
-    ex, ey = x2 - ux * 8, y2 - uy * 8
-    sx, sy = ex - ux * 16, ey - uy * 16
-    parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{sx:.1f}" y2="{sy:.1f}" stroke="{t["muted"]}" stroke-width="1.3"/>')
-    if many:
-        for s in (-1, 0, 1):
-            parts.append(
-                f'<line x1="{sx:.1f}" y1="{sy:.1f}" x2="{ex + px * s * 7:.1f}" y2="{ey + py * s * 7:.1f}" stroke="{t["ink"]}" stroke-width="1.2"/>')
-    else:
-        parts.append(
-            f'<line x1="{ex - px * 7:.1f}" y1="{ey - py * 7:.1f}" x2="{ex + px * 7:.1f}" y2="{ey + py * 7:.1f}" stroke="{t["ink"]}" stroke-width="1.4"/>')
-
-
-def _c_er(spec, rows, opt):
-    spec = _json(spec)
-    ents = spec.get("entities") or []
-    rels = spec.get("relations") or []
-    _cap(spec, len(ents), 8, "entities", _open_budget(spec, opt["unbounded"]))
-    if not ents:
-        raise SpecError("er needs entities")
-    cols = 2 if len(ents) > 3 else len(ents)
-    rows_n = (len(ents) + cols - 1) // cols
-    hh = _hh(opt["title"], opt["sub"])
-    W = max(760, cols * 340)
-    box_h = 120
-    H = int(hh + 40 + rows_n * (box_h + 36))
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    t = opt["t"]
-    pos = {}
-    for i, ent in enumerate(ents):
-        c, r = i % cols, i // cols
-        x = W * (c + 1) / (cols + 1)
-        y = hh + 36 + r * (box_h + 36)
-        pos[ent.get("id") or ent.get("name")] = (x, y, ent)
-    for rel in rels:
-        if rel.get("from") not in pos or rel.get("to") not in pos:
-            continue
-        x1, y1, _ = pos[rel["from"]]
-        x2, y2, _ = pos[rel["to"]]
-        _crow(parts, t, x1 + 90, y1 + 28, x2 - 90, y2 + 28, _many_card(rel.get("to_card")))
-        _crow(parts, t, x2 - 90, y2 + 40, x1 + 90, y1 + 40, _many_card(rel.get("from_card")))
-    for eid, (x, y, ent) in pos.items():
-        attrs = ent.get("attrs") or []
-        h = 36 + 16 * min(6, len(attrs))
-        parts.append(f'<rect x="{x - 90:.1f}" y="{y:.1f}" width="180" height="{h}" fill="{t["card"]}" stroke="{t["ink"]}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 18:.1f}" font-size="13" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(ent.get("name") or eid, 18))}</text>')
-        for i, attr in enumerate(attrs[:6]):
-            mark = "pk" if str(attr.get("key") or "").lower() == "pk" else ""
-            parts.append(
-                f'<text x="{x - 80:.1f}" y="{y + 38 + i * 16:.1f}" font-size="11" font-family="{FONT}" fill="{t["muted"]}">{esc(_short(attr.get("name") or "", 16))}</text>')
-            if mark:
-                parts.append(
-                    f'<text x="{x + 70:.1f}" y="{y + 38 + i * 16:.1f}" font-size="10" font-family="{FONT}" fill="{t["accent"]}" text-anchor="end">pk</text>')
-    return _done(parts, opt, W, H, len(ents))
-
-
-def _c_wardley(spec, rows, opt):
-    spec = _json(spec)
-    nodes, edges = _with_ids(spec.get("nodes") or []), spec.get("edges") or []
-    _cap(spec, len(nodes), 12, "components", _open_budget(spec, opt["unbounded"]))
-    if not nodes:
-        raise SpecError("wardley needs nodes with visibility and evolution")
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 360, ox=70, bottom=64)
-    parts.append(f'<rect x="{ox}" y="{oy}" width="{pw}" height="{ph}" fill="{t["card"]}" stroke="{t["rule"]}"/>')
-    for frac, lab in ((0.25, "Custom"), (0.5, "Product"), (0.75, "")):
-        x = ox + frac * pw
-        parts.append(f'<line x1="{x:.1f}" y1="{oy}" x2="{x:.1f}" y2="{oy + ph}" stroke="{t["rule"]}"/>')
-    for frac, lab in ((0.125, "Genesis"), (0.375, "Custom"), (0.625, "Product"), (0.875, "Commodity")):
-        parts.append(
-            f'<text x="{ox + frac * pw:.1f}" y="{oy + ph + 18:.1f}" font-size="11" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{lab}</text>')
-    parts.append(
-        f'<text x="{ox - 8}" y="{oy + 12:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">visible</text>')
-
-    def px(n):
-        evo = min(1.0, max(0.0, float(n.get("evolution") or 0)))
-        vis = min(1.0, max(0.0, float(n.get("visibility") or 0)))
-        return ox + evo * pw, oy + (1 - vis) * ph
-
-    by = {n["id"]: n for n in nodes}
-    for e in edges:
-        if e.get("from") in by and e.get("to") in by:
-            x1, y1 = px(by[e["from"]])
-            x2, y2 = px(by[e["to"]])
-            parts.append(f'<line x1="{x1:.1f}" y1="{y1:.1f}" x2="{x2:.1f}" y2="{y2:.1f}" stroke="{t["muted"]}" stroke-width="1.2"/>')
-    for n in nodes:
-        x, y = px(n)
-        hit = _hit(opt["highlights"], n["name"]) or n.get("focal")
-        parts.append(
-            f'<rect x="{x - 46:.1f}" y="{y - 14:.1f}" width="92" height="28" rx="2" fill="{t["accent_tint"] if hit else t["paper"]}" stroke="{t["accent"] if hit else t["ink"]}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 4:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n["name"], 14))}</text>')
-    return _done(parts, opt, W, H, len(nodes))
-
-
-def _c_swim(spec, rows, opt):
-    spec = _json(spec)
-    lanes = spec.get("lanes") or []
-    nodes = _with_ids(spec.get("nodes") or [])
+def _steps(spec, kind):
+    """A spec's nodes by id, and its edges, each end of which must be one of them."""
+    nodes = {}
+    for i, n in enumerate(objects(spec, "nodes", kind)):
+        key = str(n.get("id") or n.get("name") or "")
+        if not key:
+            raise SpecError(f"nodes item {i + 1} has no id", 'give each node an "id" and a "name"')
+        if key in nodes:
+            raise SpecError(f"two nodes have the id {key!r}", "give each its own id")
+        nodes[key] = n
     edges = spec.get("edges") or []
-    _cap(spec, len(nodes), 12, "nodes", _open_budget(spec, opt["unbounded"]))
-    if not lanes:
-        raise SpecError("swim needs lanes")
-    hh = _hh(opt["title"], opt["sub"])
-    lane_h = 110
-    W, H = 860, int(hh + 36 + len(lanes) * lane_h + 40)
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    parts.append(markers(opt["t"]))
-    t = opt["t"]
-    lane_y = {}
-    for i, lane in enumerate(lanes):
-        y = hh + 24 + i * lane_h
-        lane_y[lane.get("id")] = y
-        parts.append(f'<rect x="120" y="{y:.1f}" width="700" height="{lane_h - 8}" fill="{t["card"]}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="16" y="{y + lane_h / 2:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(lane.get("name") or "", 12))}</text>')
-    buckets = {}
-    for n in nodes:
-        buckets.setdefault(n.get("lane"), []).append(n)
-    pos = {}
-    for lane_id, group in buckets.items():
-        y = lane_y.get(lane_id, hh + 24) + lane_h / 2
-        for i, n in enumerate(group):
-            x = 200 + i * 180
-            pos[n["id"]] = (x, y, n)
-    _paint_boxes(parts, t, pos, _focals(nodes), w=140, h=48)
-    _draw_links(parts, t, pos, edges)
-    return _done(parts, opt, W, H, len(nodes))
+    for i, e in enumerate(edges):
+        for end in ("from", "to"):
+            if str(e.get(end)) not in nodes:
+                raise SpecError(f"edge {i + 1}: {end} {e.get(end)!r} is no node", f"use one of: {', '.join(list(nodes)[:12])}")
+    return nodes, [dict(e, **{"from": str(e["from"]), "to": str(e["to"])}) for e in edges]
 
 
-def _c_state(spec, rows, opt):
-    import math
-    spec = _json(spec)
-    nodes, edges = _with_ids(spec.get("nodes") or []), spec.get("edges") or []
-    _cap(spec, len(nodes), 8, "states", _open_budget(spec, opt["unbounded"]))
-    if not nodes:
-        raise SpecError("state needs nodes")
-    hh = _hh(opt["title"], opt["sub"])
-    W = max(760, 140 + len(nodes) * 140)
-    H = hh + 280
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    parts.append(markers(opt["t"]))
-    t = opt["t"]
-    idx = {n["id"]: i for i, n in enumerate(nodes)}
-    pos = {n["id"]: (120 + i * (W - 180) / max(len(nodes) - 1, 1), hh + 150) for i, n in enumerate(nodes)}
-    for e in edges:
-        if e.get("from") not in pos or e.get("to") not in pos:
-            continue
-        x1, y1 = pos[e["from"]]
-        x2, y2 = pos[e["to"]]
-        back = idx[e["to"]] <= idx[e["from"]]
-        if back:
-            mx, my = (x1 + x2) / 2, y1 - 70
-            parts.append(
-                f'<path d="M {x1:.1f} {y1 - 22:.1f} Q {mx:.1f} {my:.1f} {x2:.1f} {y2 - 22:.1f}" fill="none" stroke="{t["muted"]}" stroke-width="1.4" marker-end="url(#a)"/>')
-            lx, ly = mx, my
-        else:
-            parts.append(
-                f'<line x1="{x1 + 24:.1f}" y1="{y1:.1f}" x2="{x2 - 28:.1f}" y2="{y2:.1f}" stroke="{t["muted"]}" stroke-width="1.4" marker-end="url(#a)"/>')
-            lx, ly = (x1 + x2) / 2, y1 - 10
+def _c_swim(opt):
+    spec = opt["spec"]
+    nodes, edges = _steps(spec, "swim")
+    cap(opt, len(nodes), "nodes")
+    lanes = [str(lane.get("id") or lane.get("name")) for lane in objects(spec, "lanes", "swim")]
+    lost = [k for k, n in nodes.items() if str(n.get("lane")) not in lanes]
+    if lost:
+        raise SpecError(f"node {lost[0]!r} is in lane {nodes[lost[0]].get('lane')!r}, which is no lane", f"use one of: {', '.join(lanes)}")
+    # each step stands one column past what leads to it; an edge back to an earlier step does not count
+    col, order, open_ = {}, [], set()
+
+    def visit(k):
+        open_.add(k)
+        for e in edges:
+            if e["from"] == k and e["to"] not in open_ and e["to"] not in order:
+                visit(e["to"])
+        open_.discard(k)
+        order.insert(0, k)
+    for k in reversed(nodes):
+        if k not in order and not any(e["to"] == k for e in edges):
+            visit(k)
+    for k in nodes:
+        if k not in order:
+            visit(k)
+    full = set()
+    for k in order:
+        c = max([col[e["from"]] + 1 for e in edges if e["to"] == k and e["from"] in col] or [0])
+        while (c, str(nodes[k]["lane"])) in full:
+            c += 1
+        col[k] = c
+        full.add((c, str(nodes[k]["lane"])))
+    bw, bh, lane_h, pitch = 160, 46, 104, 216  # the ports in _draw.py are 160 apart
+    names = [str(lane.get("name") or lane.get("id")) for lane in spec["lanes"]]
+    left = gutter(names, 12, 160)
+    W = room(opt, int(left + 40 + (max(col.values()) + 1) * pitch))
+    f = begin(opt, len(lanes) * lane_h, left=left, right=28, W=W, least=len(lanes) * lane_h)
+    lane_h = f.ph / len(lanes)
+    f.parts.append(markers(f.t))
+    rect(f, f.ox, f.oy, f.pw, f.ph, "card", "rule")
+    for i, name in enumerate(names):
+        if i:
+            line(f, f.ox, f.oy + i * lane_h, f.ox + f.pw, f.oy + i * lane_h, "rule")
+        text(f, f.ox - 12, f.oy + (i + 0.5) * lane_h, fit(f, name, left - 20, 12), 12, "ink", "end")
+    x0 = f.ox + (f.pw - max(col.values()) * pitch) / 2
+    pos = {k: (x0 + col[k] * pitch, f.oy + (lanes.index(str(n["lane"])) + 0.5) * lane_h, dict(n, shape="rect", _h=bh)) for k, n in nodes.items()}
+    _links(f, pos, edges, bw, bh)
+    for k, (x, y, n) in pos.items():
+        _box(f, x, y, bw, bh, k, n.get("name") or k, n.get("sub") or "", bool(n.get("focal")) or hit(f, k, n.get("name")))
+    return finish(f, len(nodes))
+
+
+def _links(f, pos, edges, bw, bh):
+    """Arrows between boxes. Each leaves and enters by the pair of sides whose route crosses the fewest boxes."""
+    from ..scene.ids import edge_ids
+
+    def crossed(pts, ends):
+        n = 0
+        for (x0, y0), (x1, y1) in zip(pts, pts[1:]):
+            for k, (x, y, _) in pos.items():
+                if k not in ends and min(x0, x1) < x + bw / 2 + 4 and max(x0, x1) > x - bw / 2 - 4 \
+                        and min(y0, y1) < y + bh / 2 + 4 and max(y0, y1) > y - bh / 2 - 4:
+                    n += 1
+        return n
+    sides = {}
+    for i, e in enumerate(edges):
+        a, b = pos[e["from"]], pos[e["to"]]
+        down = "s" if b[1] > a[1] else "n"
+        up = "n" if down == "s" else "s"
+        ways = [("e", "w"), (down, "w"), ("e", up), (down, up), ("s", "s"), ("n", "n")] if b[0] > a[0] else \
+            [("n", "n"), ("s", "s"), (down, up), ("w", "e")] if a[1] == b[1] else [(down, up), (down, "e"), ("w", up), ("w", "e")]
+        sides[i] = min(ways, key=lambda s: (crossed(route_edge(*port_on(*a, s[0]), s[0], *port_on(*b, s[1]), s[1])[4], (e["from"], e["to"])), ways.index(s)))
+    ports, ids = assign_ports(pos, edges, fixed=sides), edge_ids(edges)
+    for i, e in enumerate(edges):
+        x1, y1, s1, x2, y2, s2 = ports[i]
+        d, lx, ly, vertical, _ = route_edge(x1, y1, s1, x2, y2, s2)
+        col = f.t["accent"] if e.get("focal") else f.t["muted"]
+        label = f' data-label="{esc(e["label"])}"' if e.get("label") else ""
+        path(f, d, col, 1.6, extra=f' marker-end="url(#{"aa" if e.get("focal") else "a"})" data-from="{esc(e["from"])}" data-to="{esc(e["to"])}"{label} data-id="{esc(ids[i])}"')
+        f.parts.append(_tail(x1, y1, s1, col))
         if e.get("label"):
-            parts.append(
-                f'<text x="{lx:.1f}" y="{ly - 6:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(e["label"], 16))}</text>')
-    for n in nodes:
-        x, y = pos[n["id"]]
-        hit = n["id"] in _focals(nodes)
-        parts.append(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="26" fill="{t["accent_tint"] if hit else t["card"]}" stroke="{t["accent"] if hit else t["ink"]}" stroke-width="1.4"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 46:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n["name"], 16))}</text>')
-    return _done(parts, opt, W, H, len(nodes))
+            f.parts.append(arrow_label(f.t, lx, ly, str(e["label"]), vertical=vertical))
 
 
-def _c_bpmn(spec, rows, opt):
-    spec = _json(spec)
-    nodes, edges = _with_ids(spec.get("nodes") or []), spec.get("edges") or []
-    _cap(spec, len(nodes), 12, "nodes", _open_budget(spec, opt["unbounded"]))
-    if not nodes:
-        raise SpecError("bpmn needs nodes")
-    rank = _layers_of(nodes, edges)
-    from collections import defaultdict
-    layers = defaultdict(list)
-    for n in nodes:
-        layers[rank.get(n["id"], 0)].append(n)
-    hh = _hh(opt["title"], opt["sub"])
-    widest = max(len(v) for v in layers.values())
-    W = max(760, 200 * (widest + 1))
-    gap = 120
-    H = int(hh + 50 + max(rank.values()) * gap + 100)
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    parts.append(markers(opt["t"]))
-    t = opt["t"]
-    pos = {}
-    for key in sorted(layers):
-        row = layers[key]
-        for j, n in enumerate(row):
-            pos[n["id"]] = (W * (j + 1) / (len(row) + 1), hh + 60 + key * gap, n)
-    for e in edges:
-        if e.get("from") not in pos or e.get("to") not in pos:
-            continue
-        x1, y1, _ = pos[e["from"]]
-        x2, y2, _ = pos[e["to"]]
-        if abs(y1 - y2) < 8:
-            parts.append(
-                f'<line x1="{x1 + 36:.1f}" y1="{y1:.1f}" x2="{x2 - 40:.1f}" y2="{y2:.1f}" stroke="{t["muted"]}" stroke-width="1.4" marker-end="url(#a)"/>')
-            lx, ly = (x1 + x2) / 2, y1
-        else:
-            mid = (y1 + y2) / 2
-            parts.append(
-                f'<path d="M {x1:.1f} {y1 + 28:.1f} V {mid:.1f} H {x2:.1f} V {y2 - 32:.1f}" fill="none" stroke="{t["muted"]}" stroke-width="1.4" marker-end="url(#a)"/>')
-            lx, ly = (x1 + x2) / 2, mid
-        if e.get("label"):
-            parts.append(
-                f'<text x="{lx:.1f}" y="{ly - 6:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(e["label"], 14))}</text>')
-    for n in nodes:
-        x, y, _ = pos[n["id"]]
-        shape = str(n.get("shape") or "task")
-        if shape == "event":
-            parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="22" fill="{t["card"]}" stroke="{t["ink"]}" stroke-width="1.3"/>')
-            parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="17" fill="none" stroke="{t["ink"]}" stroke-width="1"/>')
-        elif shape == "gateway":
-            parts.append(
-                f'<polygon points="{x:.1f},{y - 24:.1f} {x + 28:.1f},{y:.1f} {x:.1f},{y + 24:.1f} {x - 28:.1f},{y:.1f}" fill="{t["card"]}" stroke="{t["ink"]}"/>')
-        else:
-            parts.append(
-                f'<rect x="{x - 54:.1f}" y="{y - 22:.1f}" width="108" height="44" rx="8" fill="{t["card"]}" stroke="{t["ink"]}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n["name"], 12))}</text>')
-    return _done(parts, opt, W, H, len(nodes))
+# --- lists ---
 
-
-def _c_fishbone(spec, rows, opt):
-    spec = _json(spec)
-    ribs = spec.get("ribs") or []
-    _cap(spec, len(ribs), 6, "ribs", _open_budget(spec, opt["unbounded"]))
-    if not ribs:
-        raise SpecError("fishbone needs ribs")
-    problem = spec.get("problem") or opt["title"] or "Problem"
-    W, H = 860, 460
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    t = opt["t"]
-    y = 250
-    parts.append(f'<line x1="70" y1="{y}" x2="690" y2="{y}" stroke="{t["ink"]}" stroke-width="1.6"/>')
-    parts.append(f'<rect x="690" y="{y - 22}" width="140" height="44" rx="2" fill="{t["accent_tint"]}" stroke="{t["accent"]}"/>')
-    parts.append(
-        f'<text x="760" y="{y + 4}" font-size="13" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(problem, 16))}</text>')
-    for i, rib in enumerate(ribs[:6]):
-        x = 120 + i * 90
-        up = i % 2 == 0
-        x2, y2 = x + 80, 120 if up else 380
-        parts.append(f'<line x1="{x}" y1="{y}" x2="{x2}" y2="{y2}" stroke="{t["muted"]}" stroke-width="1.3"/>')
-        parts.append(
-            f'<text x="{x2 + 4}" y="{y2 + (-6 if up else 12)}" font-size="12" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(rib.get("name") or "", 14))}</text>')
+def _c_fishbone(opt):
+    spec = opt["spec"]
+    ribs = objects(spec, "ribs", "fishbone")
+    if not spec.get("problem"):
+        raise SpecError("fishbone needs a problem", 'name what the causes lead to: "problem": "Slow page"')
+    cap(opt, len(ribs), "ribs")
+    most = max(len(r.get("causes") or []) for r in ribs)
+    cap(opt, most, "causes on a rib")
+    pairs, arm = (len(ribs) + 1) // 2, max(90, 30 + most * 24)
+    pitch = 210
+    W = room(opt, 60 + pairs * pitch + 170)
+    f = begin(opt, 2 * arm + 50, left=36, right=28, W=W, least=2 * arm + 50)
+    arm = (f.ph - 50) / 2
+    y, end = f.oy + arm + 25, W - 188
+    line(f, 40, y, end, y, "ink", 1.6)
+    _box(f, end + 80, y, 160, 48, "problem", str(spec["problem"]), lit=True)
+    for i, rib in enumerate(ribs):
+        x = 48 + i // 2 * pitch + (end - 48 - pairs * pitch) / 2
+        up = -1 if i % 2 == 0 else 1
+        line(f, x + 56, y, x, y + up * arm, "muted", 1.3)
+        text(f, x - 6, y + up * arm + (-7 if up < 0 else 15), fit(f, rib.get("name") or "", pitch - 14, 12), 12, "ink", "start", ' font-weight="600"')
         causes = rib.get("causes") or []
-        for j, cause in enumerate(causes[:4]):
-            u = (j + 1) / (min(len(causes), 4) + 1)
-            cx, cy = x + (x2 - x) * u, y + (y2 - y) * u
-            tick = 42
-            parts.append(
-                f'<line x1="{cx:.1f}" y1="{cy:.1f}" x2="{cx + tick:.1f}" y2="{cy:.1f}" stroke="{t["muted"]}" stroke-width="1.1"/>')
-            parts.append(
-                f'<text x="{cx + tick + 6:.1f}" y="{cy + 4:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(cause, 16))}</text>')
-    return _done(parts, opt, W, H, len(ribs))
+        for j, c in enumerate(causes):
+            u = (j + 1) / (len(causes) + 1)
+            cx, cy = x + 56 * u, y + up * arm * (1 - u)
+            line(f, cx, cy, cx + 14, cy, "muted")
+            text(f, cx + 19, cy + 4, fit(f, c, pitch - 24 - 56 * u, 11), 11)
+    return finish(f, len(ribs))
 
 
-def _c_flywheel(spec, rows, opt):
-    import math
-    spec = _json(spec)
-    nodes = spec.get("nodes") or []
-    _cap(spec, len(nodes), 8, "steps", _open_budget(spec, opt["unbounded"]))
+def _c_flywheel(opt):
+    nodes = objects(opt["spec"], "nodes", "flywheel")
+    cap(opt, len(nodes), "steps")
     if len(nodes) < 2:
-        raise SpecError("flywheel needs at least two nodes")
-    hh = _hh(opt["title"], opt["sub"])
-    W, H = 760, hh + 460
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    parts.append(markers(opt["t"]))
-    t = opt["t"]
-    cx, cy, rad = W / 2, hh + 230, 150
-    pts = []
+        raise SpecError("flywheel needs 2 steps or more", "add a node")
+    f = begin(opt, 430, left=28, right=28, W=room(opt, 480), least=FIXED)
+    f.parts.append(markers(f.t))
+    cx, cy, rad, r0 = f.W / 2, f.oy + 215, 165, 42
+
+    def at(a, r=rad):
+        return cx + r * math.cos(a), cy + r * math.sin(a)
+    turn, clear = math.tau / len(nodes), 2 * math.asin((r0 + 5) / (2 * rad))
     for i, n in enumerate(nodes):
-        ang = -math.pi / 2 + math.tau * i / len(nodes)
-        pts.append((cx + rad * math.cos(ang), cy + rad * math.sin(ang), ang, n))
-    for i, (x, y, ang, n) in enumerate(pts):
-        x2, y2, ang2, _ = pts[(i + 1) % len(pts)]
-        parts.append(
-            f'<path d="M {x:.1f} {y:.1f} A {rad:.1f} {rad:.1f} 0 0 1 {x2:.1f} {y2:.1f}" fill="none" stroke="{t["link"]}" stroke-width="1.6" marker-end="url(#a)"/>')
-    for x, y, ang, n in pts:
-        parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="28" fill="{t["card"]}" stroke="{t["ink"]}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + 4:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(n.get("name") or "", 10))}</text>')
-    hub = spec.get("hub") or ""
-    if hub:
-        parts.append(
-            f'<text x="{cx:.1f}" y="{cy + 4:.1f}" font-size="16" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(hub, 16))}</text>')
-    return _done(parts, opt, W, H, len(nodes))
+        a = i * turn - math.pi / 2
+        (x0, y0), (x1, y1) = at(a + clear), at(a + turn - clear)
+        path(f, f"M {x0:.1f} {y0:.1f} A {rad} {rad} 0 {int(turn - 2 * clear > math.pi)} 1 {x1:.1f} {y1:.1f}", "muted", 1.6, extra=' marker-end="url(#a)"')
+        x, y = at(a)
+        name = str(n.get("name") or "")
+        lit = hit(f, name)
+        f.parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r0}" fill="{f.t["accent_tint" if lit else "card"]}" stroke="{f.t["accent" if lit else "ink"]}"/>')
+        lines = _wrap_px(name, 68, 12, max_lines=3)
+        if lines and lines[-1].endswith("…"):
+            f.cut.append(name)
+        for j, s in enumerate(lines):
+            text(f, x, y + (j - (len(lines) - 1) / 2) * 14 + 4, s, 12, "ink", "middle")
+    if opt["spec"].get("hub"):
+        text(f, cx, cy + 5, fit(f, opt["spec"]["hub"], 200, 16), 16, "ink", "middle")
+    return finish(f, len(nodes))
 
 
-def _c_kanban(spec, rows, opt):
-    spec = _json(spec)
-    cols = spec.get("columns") or []
-    if not cols:
-        raise SpecError("kanban needs columns")
-    _cap(spec, len(cols), 6, "columns", _open_budget(spec, opt["unbounded"]))
+def _c_kanban(opt):
+    cols = objects(opt["spec"], "columns", "kanban")
+    cap(opt, len(cols), "columns")
     tall = max(len(c.get("cards") or []) for c in cols)
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(220, 40 + tall * 58), ox=24, right=24, bottom=36)
-    cw = pw / len(cols)
-    for i, col in enumerate(cols):
-        x = ox + i * cw
-        parts.append(
-            f'<text x="{x + 12:.1f}" y="{oy + 16:.1f}" font-size="13" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(col.get("name") or "", 16))}</text>')
-        for j, card in enumerate(col.get("cards") or []):
-            blocked = bool(card.get("blocked"))
-            stroke = t["accent"] if blocked else t["ink"]
-            sw = "1.6" if blocked else "1.1"
-            parts.append(
-                f'<rect x="{x + 8:.1f}" y="{oy + 28 + j * 56:.1f}" width="{cw - 20:.1f}" height="46" rx="2" fill="{t["card"]}" stroke="{stroke}" stroke-width="{sw}"/>')
-            parts.append(
-                f'<text x="{x + cw / 2:.1f}" y="{oy + 56 + j * 56:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(card.get("name") or "", 18))}</text>')
-    return _done(parts, opt, W, H, len(cols))
+    f = begin(opt, 28 + max(1, tall) * 56, left=24, right=24, W=room(opt, 48 + len(cols) * 110), least=28 + max(1, tall) * 56)
+    w, n = f.pw / len(cols), 0
+    for i, c in enumerate(cols):
+        x, cards = f.ox + i * w, c.get("cards") or []
+        text(f, x + 8, f.oy + 14, fit(f, f"{c.get('name') or ''} · {len(cards)}", w - 14, 13), 13, "ink", "start", ' font-weight="600"')
+        for j, card in enumerate(cards):
+            card = card if isinstance(card, dict) else {"name": card}
+            name = str(card.get("name") or "")
+            _box(f, x + w / 2, f.oy + 28 + j * 56 + 24, w - 16, 48, f"{i}.{j}", name, "blocked" if card.get("blocked") else "", bool(card.get("blocked")) or hit(f, name))
+            n += 1
+    return finish(f, n)
 
 
-def _c_gantt(spec, rows, opt):
-    spec = _json(spec)
-    tasks = spec.get("tasks") or []
-    if not tasks:
-        raise SpecError("gantt needs tasks")
-    _cap(spec, len(tasks), 16, "tasks", _open_budget(spec, opt["unbounded"]))
-    parsed = []
-    dated = False
-    for task in tasks:
-        a, d1 = _when(task.get("start"))
-        b, d2 = _when(task.get("end"))
-        dated = dated or d1 or d2
-        parsed.append((str(task.get("name") or ""), a, b))
-    lo, hi = min(a for _, a, _ in parsed), max(b for _, _, b in parsed)
-    if lo == hi:
-        hi = lo + 1
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, max(200, len(parsed) * 32), ox=140)
-    xt = nice_ticks(lo, hi)
-    span = (xt[-1] - xt[0]) or 1
-
-    def X(v):
-        return ox + (v - xt[0]) / span * pw
-
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1"/>')
-    import datetime
-    for v in xt:
-        x = X(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{x:.1f}" y1="{oy}" x2="{x:.1f}" y2="{oy + ph}" stroke="{t["rule"]}"/>')
-        label = datetime.date.fromordinal(int(v)).isoformat() if dated else fmt_tick(v)
-        parts.append(
-            f'<text x="{x:.1f}" y="{oy + ph + 16}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{esc(label)}</text>')
-    for i, (name, a, b) in enumerate(parsed):
-        y = oy + (i + 0.5) * ph / len(parsed)
-        hit = _hit(opt["highlights"], name)
-        parts.append(
-            f'<rect x="{X(min(a, b)):.1f}" y="{y - 8:.1f}" width="{max(2, abs(X(b) - X(a))):.1f}" height="16" rx="2" fill="{t["accent"] if hit else t["link"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="11" font-family="{FONT}" fill="{t["ink"]}" text-anchor="end">{esc(_short(name, 18))}</text>')
-    return _done(parts, opt, W, H, len(parsed))
-
-
-def _c_timeline(spec, rows, opt):
-    spec = _json(spec)
-    events = spec.get("events") or []
-    if not events:
-        raise SpecError("timeline needs events")
-    _cap(spec, len(events), 12, "events", _open_budget(spec, opt["unbounded"]))
-    parsed = []
-    for ev in events:
-        d = _parse_date(ev.get("at"))
-        parsed.append((str(ev.get("name") or ""), d, str(ev.get("at") or "")))
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 220, ox=50, right=40)
-    y = oy + ph / 2
-    parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["ink"]}" stroke-width="1.3"/>')
-    n = len(parsed)
-    for i, (name, d, raw) in enumerate(parsed):
-        x = ox + (i + 0.5) * pw / n
-        up = i % 2 == 0
-        y2 = y - 36 if up else y + 36
-        parts.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x:.1f}" y2="{y2:.1f}" stroke="{t["muted"]}"/>')
-        parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="4.5" fill="{t["link"]}"/>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y2 + (-8 if up else 16):.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(name, 16))}</text>')
-        parts.append(
-            f'<text x="{x:.1f}" y="{y + (18 if up else -10):.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{esc(_short(raw, 12))}</text>')
-    return _done(parts, opt, W, H, n)
-
-
-def _c_journey(spec, rows, opt):
-    spec = _json(spec)
-    stages = spec.get("stages") or []
-    if not stages:
-        raise SpecError("journey needs stages")
-    _cap(spec, len(stages), 8, "stages", _open_budget(spec, opt["unbounded"]))
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 260, ox=50, right=40, bottom=64)
-    scores = [max(0, min(5, float(s.get("score") or 0))) for s in stages]
-
-    def Y(v):
-        return oy + ph - v / 5 * ph
-
-    parts.append(f'<line x1="{ox}" y1="{oy + ph}" x2="{ox + pw}" y2="{oy + ph}" stroke="{t["ink"]}"/>')
-    for v in range(6):
-        y = Y(v)
-        if opt["grid"]:
-            parts.append(f'<line x1="{ox}" y1="{y:.1f}" x2="{ox + pw}" y2="{y:.1f}" stroke="{t["rule"]}"/>')
-        parts.append(
-            f'<text x="{ox - 8}" y="{y + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{v}</text>')
-    xs = [ox + (i + 0.5) * pw / len(stages) for i in range(len(stages))]
-    d = " ".join(f'{"M" if i == 0 else "L"} {xs[i]:.1f} {Y(scores[i]):.1f}' for i in range(len(stages)))
-    parts.append(f'<path d="{d}" fill="none" stroke="{t["link"]}" stroke-width="1.8"/>')
-    for i, stage in enumerate(stages):
-        _dot(parts, t, xs[i], Y(scores[i]), 5, t["link"], True, _hit(opt["highlights"], stage.get("name")))
-        parts.append(
-            f'<text x="{xs[i]:.1f}" y="{oy + ph + 18:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(stage.get("name") or "", 12))}</text>')
-        if stage.get("note"):
-            parts.append(
-                f'<text x="{xs[i]:.1f}" y="{oy + ph + 34:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{esc(_short(stage["note"], 16))}</text>')
-    return _done(parts, opt, W, H, len(stages), "score 0 to 5")
-
-
-def _c_story(spec, rows, opt):
-    spec = _json(spec)
-    backbone = spec.get("backbone") or []
-    releases = spec.get("releases") or []
-    if not backbone and not releases:
-        raise SpecError("story needs a backbone or releases")
-    hh = _hh(opt["title"], opt["sub"])
-    W = max(760, 80 + max(len(backbone), 1) * 140)
-    H = int(hh + 80 + max(len(releases), 1) * 70 + 40)
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    t = opt["t"]
-    for i, name in enumerate(backbone):
-        x = 40 + i * 140
-        parts.append(f'<rect x="{x:.1f}" y="{hh + 16:.1f}" width="120" height="36" rx="2" fill="{t["ink"]}"/>')
-        parts.append(
-            f'<text x="{x + 60:.1f}" y="{hh + 39:.1f}" font-size="12" font-family="{FONT}" fill="{t["paper"]}" text-anchor="middle">{esc(_short(name, 14))}</text>')
-        if i < len(backbone) - 1:
-            parts.append(f'<line x1="{x + 120:.1f}" y1="{hh + 34:.1f}" x2="{x + 140:.1f}" y2="{hh + 34:.1f}" stroke="{t["muted"]}"/>')
-    pal = series_palette(t)
-    for i, rel in enumerate(releases):
-        y = hh + 80 + i * 64
-        col = pal[i % len(pal)]
-        parts.append(
-            f'<text x="36" y="{y + 18:.1f}" font-size="12" font-family="{FONT}" fill="{t["ink"]}">{esc(_short(rel.get("name") or "", 10))}</text>')
-        for j, story in enumerate(rel.get("stories") or []):
-            x = 120 + j * 130
-            parts.append(f'<rect x="{x:.1f}" y="{y:.1f}" width="116" height="32" rx="2" fill="{col}" fill-opacity="0.85"/>')
-            parts.append(
-                f'<text x="{x + 58:.1f}" y="{y + 21:.1f}" font-size="11" font-family="{FONT}" fill="{t["card"]}" text-anchor="middle">{esc(_short(story, 14))}</text>')
-    return _done(parts, opt, W, H, len(backbone) + len(releases))
-
-
-def _c_venn(spec, rows, opt):
-    spec = _json(spec)
-    sets = spec.get("sets") or []
-    if len(sets) not in (2, 3):
-        raise SpecError("venn needs 2 or 3 sets")
-    overlap = spec.get("overlap")
-    hh = _hh(opt["title"], opt["sub"])
-    W, H = 760, hh + 420
-    parts, _ = _fig_open(opt["t"], opt["title"], opt["sub"], W, H)
-    t = opt["t"]
-    pal = series_palette(t)
-    cy = hh + 210
-    if len(sets) == 2:
-        centers = [(300, cy), (460, cy)]
-        r = 120
-    else:
-        centers = [(380, cy - 50), (300, cy + 70), (460, cy + 70)]
-        r = 110
-    for i, (x, y) in enumerate(centers):
-        parts.append(
-            f'<circle cx="{x}" cy="{y}" r="{r}" fill="{pal[i % len(pal)]}" fill-opacity="0.28" stroke="{pal[i % len(pal)]}" stroke-width="1.6"/>')
-        parts.append(
-            f'<text x="{x}" y="{y + (4 if len(sets) == 3 and i == 0 else -r + 28 if i == 0 or len(sets) == 2 else 8)}" font-size="14" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(_short(sets[i].get("name") or "", 12))}</text>')
-        if sets[i].get("size") is not None and opt["markers"]:
-            parts.append(
-                f'<text x="{x}" y="{y + 22:.1f}" font-size="12" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{esc(sets[i]["size"])}</text>')
-    if len(sets) == 2 and overlap is not None:
-        parts.append(
-            f'<text x="380" y="{cy + 4}" font-size="14" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(overlap)}</text>')
-    elif isinstance(overlap, dict):
-        spots = {"ab": (340, cy + 10), "ac": (420, cy + 10), "bc": (380, cy + 78), "abc": (380, cy + 36)}
-        for key, (x, y) in spots.items():
-            if overlap.get(key) is not None:
-                parts.append(
-                    f'<text x="{x}" y="{y}" font-size="13" font-family="{FONT}" fill="{t["ink"]}" text-anchor="middle">{esc(overlap[key])}</text>')
-    return _done(parts, opt, W, H, len(sets))
-
-
-def _polys_from(spec, opt):
-    feats = []
-    if isinstance(spec, dict):
-        feats = spec.get("features") or ([] if spec.get("type") != "Feature" else [spec])
-    key = opt.get("val") or "value"
-    polys, samples = [], []
-    for feat in feats:
-        geom = feat.get("geometry") or {}
-        props = feat.get("properties") or {}
-        try:
-            val = float(props.get(key if key in props else "value") or 0)
-        except (TypeError, ValueError):
-            val = 0
-        rings = []
-        if geom.get("type") == "Polygon":
-            rings = geom.get("coordinates") or []
-        elif geom.get("type") == "MultiPolygon":
-            rings = [p[0] for p in geom.get("coordinates") or [] if p]
-        for ring in rings[:1] if geom.get("type") == "MultiPolygon" else rings[:1]:
-            pts = [(c[0], c[1]) for c in ring if isinstance(c, (list, tuple)) and len(c) >= 2]
-            if len(pts) >= 3:
-                polys.append((pts, val, str(props.get("name") or "")))
-                samples.extend(pts)
-    if not samples:
-        raise SpecError("choropleth needs GeoJSON polygons")
-    return polys, samples
-
-
-def _c_choropleth(spec, rows, opt):
-    spec = _json(spec)
-    polys, samples = _polys_from(spec, opt)
-    _cap(spec, len(polys), 80, "polygons", _open_budget(spec, opt["unbounded"]))
-    ctx = _map_stage(opt["t"], opt["title"], opt["sub"], samples)
-    vals = [v for _, v, _ in polys]
-    lo, hi = min(vals), max(vals)
-    proj = ctx["proj"]
-    for pts, val, name in polys:
-        clipped = _clip_poly(pts, ctx["minlon"], ctx["minlat"], ctx["maxlon"], ctx["maxlat"])
-        if len(clipped) < 3:
-            continue
-        u = 0.5 if hi == lo else (val - lo) / (hi - lo)
-        seq = []
-        for lon, lat in clipped:
-            x, y = proj(lon, lat)
-            seq.append(f"{x:.1f},{y:.1f}")
-        ctx["parts"].append(
-            f'<polygon points="{" ".join(seq)}" fill="{_heat_color(opt["t"], u)}" fill-opacity="0.82" stroke="{opt["t"]["ink"]}" stroke-width="0.6"/>')
-        if name and len(polys) <= 12 and opt["markers"]:
-            xs = [proj(p[0], p[1])[0] for p in pts]
-            ys = [proj(p[0], p[1])[1] for p in pts]
-            ctx["parts"].append(
-                f'<text x="{sum(xs) / len(xs):.1f}" y="{sum(ys) / len(ys):.1f}" font-size="11" font-family="{FONT}" fill="{opt["t"]["ink"]}" text-anchor="middle">{esc(_short(name, 14))}</text>')
-    ctx["after"] = []
-    _ramp(ctx["after"], opt["t"], ctx["ox"], ctx["oy"] + 420 + 6, 130, fmt_tick(lo), fmt_tick(hi))
-    svg, W, H = _map_finish(ctx, _foot(opt, len(polys)))
-    return svg, W, H, len(polys)
-
-
-def _geo_rows(rows, opt, need_val=False):
-    pairs = [("lat", opt["y"]), ("lon", opt["x"])]
-    if need_val:
-        pairs.append(("val", opt["val"]))
-    return _need(rows, pairs)
-
-
-def _c_heatgeo(spec, rows, opt):
-    c = _geo_rows(rows, opt, True)
-    pts = []
+def _c_timeline(opt):
+    rows = sorted(table(opt), key=lambda r: r["at"])
+    cap(opt, len(rows), "events")
+    W, left, right = room(opt, 420), 60, 60
+    lo, hi = rows[0]["at"], rows[-1]["at"]
+    x = scale(lo, hi, left, W - right) if hi > lo else lambda v: W / 2
+    said = [(r["name"], str(r["_row"][opt["cols"]["at"]]).strip()) for r in rows]
+    # names stand in rows above and below the line, each in the nearest one where neither it nor its stem touches another
+    put, tags = [], []
+    for r, (name, when) in zip(rows, said):
+        px, w = x(r["at"]), min(230, max(_text_w(name, 12), _text_w(when, 10)))
+        cx = min(max(px, 14 + w / 2), W - 14 - w / 2)
+        box = (cx - w / 2 - 6, cx + w / 2 + 6)
+        level = next(k for k in range(2 * len(rows) + 2) if all(
+            not (side == k % 2 and (row == k // 2 and box[0] < b[1] and b[0] < box[1] or row < k // 2 and b[0] < px < b[1]
+                                    or row > k // 2 and box[0] < qx < box[1])) for side, row, b, qx in put))
+        put.append((level % 2, level // 2, box, px))
+        tags.append((px, cx, w, level % 2, level // 2))
+    ups, downs = (max([row + 1 for side, row, *_ in put if side == s] or [0]) for s in (0, 1))
+    f = begin(opt, ups * 42 + downs * 42 + 40, left=left, right=right, W=W, least=FIXED)
+    y = f.oy + ups * 42 + 20
+    line(f, left, y, W - right, y, "ink", 1.4)
+    for r, (name, when), (px, cx, w, below, row) in zip(rows, said, tags):
+        end = y + (22 + row * 42) * (1 if below else -1)
+        line(f, px, y, px, end, "soft")
+        top = end + 12 if below else end - 18
+        text(f, cx, top, fit(f, name, 230, 12), 12, "ink", "middle")
+        text(f, cx, top + 14, when, 10, "muted", "middle")
     for r in rows:
-        try:
-            lat, lon, val = _f(r, c["lat"]), _f(r, c["lon"]), _f(r, c["val"])
-        except (TypeError, ValueError):
-            continue
-        if -90 <= lat <= 90 and -180 <= lon <= 180:
-            pts.append((lon, lat, val))
-    if not pts:
-        raise SpecError("heatgeo needs lat, lon, and val")
-    _cap(None, len(pts), 400, "points", opt["unbounded"])
-    ctx = _map_stage(opt["t"], opt["title"], opt["sub"], [(p[0], p[1]) for p in pts])
-    nx = ny = 14
-    bins = [[[] for _ in range(nx)] for _ in range(ny)]
-    minlon, maxlon = ctx["minlon"], ctx["maxlon"]
-    minlat, maxlat = ctx["minlat"], ctx["maxlat"]
-    for lon, lat, val in pts:
-        i = min(nx - 1, max(0, int((lon - minlon) / ((maxlon - minlon) or 1) * nx)))
-        j = min(ny - 1, max(0, int((lat - minlat) / ((maxlat - minlat) or 1) * ny)))
-        bins[j][i].append(val)
-    flat = [sum(cell) / len(cell) for row in bins for cell in row if cell]
-    lo, hi = (min(flat), max(flat)) if flat else (0, 1)
-    proj = ctx["proj"]
-    for j in range(ny):
-        for i in range(nx):
-            if not bins[j][i]:
-                continue
-            v = sum(bins[j][i]) / len(bins[j][i])
-            u = 0.5 if hi == lo else (v - lo) / (hi - lo)
-            lon0 = minlon + (maxlon - minlon) * i / nx
-            lon1 = minlon + (maxlon - minlon) * (i + 1) / nx
-            lat0 = minlat + (maxlat - minlat) * j / ny
-            lat1 = minlat + (maxlat - minlat) * (j + 1) / ny
-            x0, y0 = proj(lon0, lat1)
-            x1, y1 = proj(lon1, lat0)
-            ctx["parts"].append(
-                f'<rect x="{min(x0, x1):.1f}" y="{min(y0, y1):.1f}" width="{abs(x1 - x0):.1f}" height="{abs(y1 - y0):.1f}" fill="{_heat_color(opt["t"], u)}" fill-opacity="0.55"/>')
-    ctx["after"] = []
-    _ramp(ctx["after"], opt["t"], ctx["ox"], ctx["oy"] + 426, 130, fmt_tick(lo), fmt_tick(hi))
-    svg, W, H = _map_finish(ctx, _foot(opt, len(pts)))
-    return svg, W, H, len(pts)
+        dot(f, x(r["at"]), y, 4.5, "link", hit(f, r["name"]))
+    return finish(f, len(rows))
 
 
-def _c_od(spec, rows, opt):
-    import math
-    c = _need(rows, [("lon", opt["x"]), ("lat", opt["y"]), ("lon2", opt["a"]), ("lat2", opt["b"])])
-    vc = _col(rows, opt["val"], "val")
-    arcs = []
-    samples = []
+def _c_journey(opt):
+    rows = table(opt)
+    refuse(rows, lambda r: not 0 <= r["score"] <= 5, "a score outside 0 to 5", "scale the scores to 0 to 5")
+    cap(opt, len(rows), "stages")
+    slot = (room(opt, 360) - 120) / len(rows)
+    notes = [_wrap_px(r["note"] or "", slot - 10, 10, max_lines=4) for r in rows]
+    f = begin(opt, 220, left=64, right=40, cats=[r["name"] for r in rows], yname="score", extra=13 * max(map(len, notes)))
+    y = y_axis(f, [0, 1, 2, 3, 4, 5])
+    base(f, f.oy + f.ph)
+    pts = [(x, y(r["score"])) for x, r in zip(f.xs, rows)]
+    path(f, trail(pts), "link")
+    for (px, py), r, note in zip(pts, rows, notes):
+        dot(f, px, py, 5, "link", hit(f, r["name"]))
+        if note and note[-1].endswith("…"):
+            f.cut.append(r["note"])
+        for i, s in enumerate(note):
+            text(f, px, f.below + 13 + i * 13, s, 10, "muted", "middle")
+    return finish(f, len(rows))
+
+
+# --- maps ---
+
+def _c_choropleth(opt):
+    feats = [opt["spec"]] if opt["spec"].get("type") == "Feature" else objects(opt["spec"], "features", "choropleth")
+    cap(opt, len(feats), "areas")
+    key = opt["val"] or "value"
+    areas, bad = [], []
+    for i, ft in enumerate(feats):
+        geom, props = ft.get("geometry") or {}, ft.get("properties") or {}
+        polys = {"Polygon": [geom.get("coordinates")], "MultiPolygon": geom.get("coordinates")}.get(geom.get("type"))
+        name = str(props.get("name") or f"area {i + 1}")
+        if not polys or not polys[0]:
+            raise SpecError(f"{name} is a {geom.get('type') or 'feature without geometry'}, not a Polygon or MultiPolygon", "geo draws points; leave other shapes out")
+        raw = props.get(key)
+        val = number(raw)
+        if val is None and raw not in (None, ""):
+            bad.append(f"{name}: {raw!r}")
+        areas.append((name, val, [[c[:2] for c in ring] for poly in polys for ring in poly]))
+    if bad:
+        raise SpecError(f"{key} is not a number for {', '.join(bad[:3])}", "write plain numbers, or leave it out for no value")
+    vals = [v for _, v, _ in areas if v is not None]
+    if not vals:
+        raise SpecError(f"no area has a property {key!r}", "name the number to color by with --val NAME")
+    gone = [n for n, v, _ in areas if v is None]
+    if gone:
+        opt["warn"].append({"msg": f"{len(gone)} areas have no {key} and are gray: {', '.join(gone[:3])}{' ...' if len(gone) > 3 else ''}", "fix": "add it if you know it"})
+    places = [p for _, _, rings in areas for ring in rings for p in ring]
+    if any(abs(p[0]) > 180.001 or abs(p[1]) > 90.001 for p in places):
+        raise SpecError("coordinates off the globe", "GeoJSON holds [longitude, latitude] in degrees; convert from the projected grid first")
+    m = map_open(opt["t"], opt["title"], opt["sub"], places, opt["grid"], room(opt, 360), extra=30, grow=opt["grow"])
+    m.opt = opt
+    color = heat(m.t, min(vals), max(vals))
+    for name, val, rings in areas:
+        m.parts.append(f'<path d="{shape(m.proj, rings)}" fill="{color(val)[0] if val is not None else m.t["rule"]}" fill-opacity="0.85" fill-rule="evenodd" '
+                       f'stroke="{m.t["accent" if hit(m, name) else "ink"]}" stroke-width="0.7">'
+                       f'<title>{esc(name)}: {fmt_value(val) if val is not None else "no value"}</title></path>')
+    for name, val, rings in areas if opt["markers"] and len(areas) <= 12 else ():
+        pts = [m.proj(*p) for p in max(rings, key=len)]
+        x, y = ((min(p[k] for p in pts) + max(p[k] for p in pts)) / 2 for k in (0, 1))
+        w = _text_w(name, 11)
+        if w < max(p[0] for p in pts) - min(p[0] for p in pts):
+            text(m, x, y + 4, name, 11, "card" if val is not None and color(val)[1] else "ink", "middle")
+    ramp(SimpleNamespace(parts=m.labels, t=m.t), m.x0, m.below + 44, min(vals), max(vals))
+    return map_close(m, len(areas), opt["source"] or f"n={len(areas)}")
+
+
+def _c_od(opt):
+    rows = table(opt)
+    check_places(rows)
+    check_places(rows, "lat2", "lon2")
+    refuse(rows, lambda r: r["val"] is not None and r["val"] < 0, "a val below 0", "width follows val: use 0 or more")
+    cap(opt, len(rows), "arcs")
+    m = map_open(opt["t"], opt["title"], opt["sub"], [p for r in rows for p in ((r["lon"], r["lat"]), (r["lon2"], r["lat2"]))], opt["grid"], room(opt, 360), grow=opt["grow"])
+    m.parts.append(markers(m.t))
+    most = max(r["val"] or 0 for r in rows)
     for r in rows:
-        try:
-            lon, lat = _f(r, c["lon"]), _f(r, c["lat"])
-            lon2, lat2 = _f(r, c["lon2"]), _f(r, c["lat2"])
-            val = _f(r, vc) if vc else 1
-        except (TypeError, ValueError):
-            continue
-        arcs.append((lon, lat, lon2, lat2, val))
-        samples.append((lon, lat))
-        samples.append((lon2, lat2))
-    if not arcs:
-        raise SpecError("od needs lon, lat, lon2, lat2")
-    _cap(None, len(arcs), 40, "arcs", opt["unbounded"])
-    ctx = _map_stage(opt["t"], opt["title"], opt["sub"], samples)
-    ctx["parts"].append(markers(opt["t"]))
-    proj = ctx["proj"]
-    peak = max(a[4] for a in arcs) or 1
-    for lon, lat, lon2, lat2, val in arcs:
-        x1, y1 = proj(lon, lat)
-        x2, y2 = proj(lon2, lat2)
-        dx, dy = x2 - x1, y2 - y1
-        length = math.hypot(dx, dy) or 1
-        mx, my = (x1 + x2) / 2 - dy / length * min(36, length * 0.2), (y1 + y2) / 2 + dx / length * min(36, length * 0.2)
-        width = 1.2 + 4.5 * (val / peak)
-        ctx["parts"].append(
-            f'<path d="M {x1:.1f} {y1:.1f} Q {mx:.1f} {my:.1f} {x2:.1f} {y2:.1f}" fill="none" stroke="{opt["t"]["accent"]}" stroke-width="{width:.1f}" stroke-opacity="0.8" marker-end="url(#aa)"/>')
-    svg, W, H = _map_finish(ctx, _foot(opt, len(arcs)))
-    return svg, W, H, len(arcs)
-
-
-def _c_cluster(spec, rows, opt):
-    import math
-    c = _geo_rows(rows, opt, False)
-    pts = []
-    for r in rows:
-        try:
-            lat, lon = _f(r, c["lat"]), _f(r, c["lon"])
-        except (TypeError, ValueError):
-            continue
-        if -90 <= lat <= 90 and -180 <= lon <= 180:
-            pts.append((lon, lat))
-    if not pts:
-        raise SpecError("cluster needs lat and lon")
-    _cap(None, len(pts), 400, "points", opt["unbounded"])
-    ctx = _map_stage(opt["t"], opt["title"], opt["sub"], pts)
-    span = max(ctx["maxlon"] - ctx["minlon"], ctx["maxlat"] - ctx["minlat"]) or 1
-    cell = span / 10
-    buckets = {}
-    for lon, lat in pts:
-        key = (round(lon / cell), round(lat / cell))
-        buckets.setdefault(key, []).append((lon, lat))
-    peak = max(len(v) for v in buckets.values())
-    proj = ctx["proj"]
-    ranked = sorted(buckets.values(), key=len, reverse=True)
-    for group in buckets.values():
-        lon = sum(p[0] for p in group) / len(group)
-        lat = sum(p[1] for p in group) / len(group)
-        x, y = proj(lon, lat)
-        rad = 6 + 14 * math.sqrt(len(group) / peak)
-        ctx["parts"].append(
-            f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{rad:.1f}" fill="{opt["t"]["link"]}" fill-opacity="0.75" stroke="{opt["t"]["card"]}"/>')
-        if opt["markers"] and group in ranked[:5]:
-            ctx["parts"].append(
-                f'<text x="{x:.1f}" y="{y + 4:.1f}" font-size="11" font-family="{FONT}" fill="{opt["t"]["card"]}" text-anchor="middle">{len(group)}</text>')
-    svg, W, H = _map_finish(ctx, _foot(opt, len(pts), f"{len(buckets)} clusters"))
-    return svg, W, H, len(pts)
+        (x0, y0), (x1, y1) = m.proj(r["lon"], r["lat"]), m.proj(r["lon2"], r["lat2"])
+        bend = min(36.0, math.hypot(x1 - x0, y1 - y0) * 0.2) / (math.hypot(x1 - x0, y1 - y0) or 1)
+        w = max(0.6, 6 * r["val"] / most) if r["val"] is not None and most else 1.6
+        m.parts.append(f'<path d="M {x0:.1f} {y0:.1f} Q {(x0 + x1) / 2 - (y1 - y0) * bend:.1f} {(y0 + y1) / 2 + (x1 - x0) * bend:.1f} {x1:.1f} {y1:.1f}" fill="none" '
+                       f'stroke="{m.t["accent"]}" stroke-width="{w:.2f}" stroke-opacity="0.8" marker-end="url(#aa)"/>')
+    return map_close(m, len(rows), (opt["source"] or f"n={len(rows)}") + (f" · widest arc: {fmt_value(most)}" if most else ""))

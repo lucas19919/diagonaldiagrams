@@ -22,7 +22,7 @@ ALIASES = {
 # what each field holds: str, id (a string or a number), bool, int, num, dict, list, classes, any
 TYPES = {
     "scene": {"version": "int", "title": "str", "subtitle": "str", "source": "str", "caption": "str", "preset": "str",
-              "use": "list", "size": "dict", "style": "any", "defs": "dict", "data": "dict", "layout": "any",
+              "use": "list", "size": "dict", "style": "any", "defs": "dict", "data": "dict", "layout": "any", "direction": "str", "view": "str",
               "space": "dict", "nodes": "list", "edges": "list", "groups": "list", "constraints": "list",
               "annotations": "list", "legend": "any", "budget": "bool"},
     "node": {"id": "id", "name": "str", "sub": "str", "tag": "str", "icon": "str", "shape": "str", "class": "classes",
@@ -30,12 +30,13 @@ TYPES = {
              "rank": "int", "lane": "num", "order": "int", "pin": "dict"},
     "edge": {"id": "id", "from": "id", "to": "id", "from-port": "id", "to-port": "id", "label": "str", "labels": "list",
              "proto": "str", "async": "bool", "reply": "bool", "class": "classes", "data": "dict", "style": "dict",
-             "router": "str", "route": "list", "focal": "bool", "order": "int"},
+             "router": "str", "route": "list", "focal": "bool", "order": "int", "arrow": "str", "hidden": "bool"},
     "group": {"id": "id", "name": "str", "tag": "str", "members": "list", "parent": "id", "layout": "any",
               "class": "classes", "style": "dict"},
 }
 ATTR = {v: k for k, v in KEYS.items()}  # JSON key -> attribute
 CONSTRAINTS = {"same-rank", "order", "above", "align", "pin", "together"}
+CHOICES = {"direction": ("TB", "LR", "BT", "RL"), "view": ("flat", "iso"), "arrow": ("end", "none", "both")}  # fields with a fixed set of values
 ANNOTATIONS = {"note", "callout", "highlight", "bracket", "band", "rule"}
 
 
@@ -120,10 +121,18 @@ def _fields(kind, raw, path, rep):
                              f"drop '{key}'", f"{path}.{key}")
                 continue
             v = _coerce(types[canon], value, f"{path}.{key}", rep)
+            if canon in CHOICES and v is not _MISSING:
+                v = v.upper() if canon == "direction" else v
+                if v not in CHOICES[canon]:
+                    rep.error("bad-value", f"{path}.{key} is {_show(value)}, not one of {', '.join(CHOICES[canon])}",
+                              f"set it to {CHOICES[canon][0]}, or leave it out", f"{path}.{key}")
+                    continue
             if v is not _MISSING:
                 known[canon] = v
         else:
             extra[key] = value
+            if key.startswith("_"):
+                continue  # the engine's own mark, not a misspelling
             import difflib
             near = difflib.get_close_matches(key, list(types) + list(aliases), n=1, cutoff=0.8)
             if near:

@@ -1,0 +1,24 @@
+{
+ "title": "Mind map",
+ "nodes": [
+  {
+   "id": "a",
+   "name": "Launch"
+  },
+  {
+   "id": "b",
+   "name": "Product",
+   "parent": "a"
+  },
+  {
+   "id": "c",
+   "name": "Beta",
+   "parent": "b"
+  },
+  {
+   "id": "d",
+   "name": "Press",
+   "parent": "a"
+  }
+ ]
+}

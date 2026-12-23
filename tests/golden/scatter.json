@@ -8,14 +8,12 @@
   "expr"
  ],
  "exit": 0,
- "html_sha256": "364a41625444b9437b1b81cef8434f0b855cc7467569d84c46365244ec87fe2a",
+ "html_sha256": "3658f449b06db3f0af0d1fdd0b62e8aec81556aba93020cf2fe4b9343cb779a7",
  "receipt": {
-  "caption": "Relationship between the two variables. Points show individual observations.",
   "cmd": "scatter",
   "corners": "editorial",
   "csv": "scatter.csv",
   "facet": null,
-  "figure": "Fig. 1",
   "grid": true,
   "group": null,
   "highlights": [],
@@ -24,13 +22,13 @@
   "source": "",
   "subtitle": "",
   "theme": "editorial",
-  "title": "Scatter",
+  "title": "",
   "x": "dose",
-  "xlabel": "dose",
+  "xlabel": null,
   "xunit": "",
   "y": "expr",
   "yerr": null,
-  "ylabel": "expr",
+  "ylabel": null,
   "yunit": ""
  },
  "verdict": {

@@ -7,7 +7,7 @@
   "qq"
  ],
  "exit": 0,
- "html_sha256": "73665f985e3fd90c0e11068b13c170fff6132afbfaa8b95285586494e23f81bb",
+ "html_sha256": "8c6bd050681db1e38fbe9aef49fbf20e004e0fead3eeb281d8f60348598e273a",
  "receipt": {
   "a": null,
   "b": null,
@@ -35,12 +35,6 @@
  },
  "verdict": {
   "items": 7,
-  "ok": true,
-  "warnings": [
-   {
-    "fix": "verify intended; ratio data floors at 0",
-    "msg": "negative ticks ['-2', '-1']"
-   }
-  ]
+  "ok": true
  }
 }

@@ -170,7 +170,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 9,
   "layout": [
    "row 1: App | Notebook | Nightly",
    "row 2: Gateway | Worker",

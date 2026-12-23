@@ -1,6 +1,5 @@
 """Private registries: name -> function tables for shapes, audit checks and export
-formats, filled by the built-in parts with a decorator. Toolkits can use the same tables later,
-so a toolkit adds a shape the way the core adds "diamond".
+formats, filled with a decorator.
 """
 
 
@@ -20,7 +19,7 @@ class Registry:
         return register
 
     def remove(self, name):
-        """Take an entry out again (a toolkit unloading, a test cleaning up)."""
+        """Take an entry out again (a test cleaning up)."""
         self._items.pop(name, None)
 
     def get(self, name, default=None):

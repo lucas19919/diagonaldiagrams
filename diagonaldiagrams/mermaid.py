@@ -1,419 +1,653 @@
-"""Mermaid input (flowchart, sequenceDiagram, erDiagram) and load_spec."""
+"""Mermaid input (flowchart, stateDiagram, sequenceDiagram, erDiagram) and load_spec.
+
+Agents already write Mermaid. This reads it into the specs the JSON route uses, so layout, audit and
+repair apply unchanged. The rule for what a figure can't show: a line that carries meaning is drawn
+another way (a loop is a [guard] on its messages, a note is in brackets after one) or refused with a fix; only looks are passed
+over, with a warning.
+"""
 import json
+import re
 from .errors import SpecError
 from ._draw import _FA_ICONS
 from ._issues import _FITS
 
-
-# ---------- Mermaid input ----------
-# Agents already write Mermaid. These read flowchart/graph, sequenceDiagram, and erDiagram text
-# into the same specs the JSON route uses, so layout, audit, and repair apply unchanged.
-
-_MM_KINDS = {"flowchart": "flow", "graph": "flow", "sequencediagram": "seq", "erdiagram": "schema"}
-
-
-def _split_mermaid_semicolons(line):
-    chunks, cur = [], []
-    in_q, bracket_depth = None, 0
-    for ch in line:
-        if ch in ('"', "'") and not in_q:
-            in_q = ch
-            cur.append(ch)
-        elif ch == in_q:
-            in_q = None
-            cur.append(ch)
-        elif not in_q:
-            if ch in ('[', '(', '{'):
-                bracket_depth += 1
-                cur.append(ch)
-            elif ch in (']', ')', '}'):
-                bracket_depth = max(0, bracket_depth - 1)
-                cur.append(ch)
-            elif ch == ';' and bracket_depth == 0:
-                chunk = "".join(cur).strip()
-                if chunk:
-                    chunks.append(chunk)
-                cur = []
-            else:
-                cur.append(ch)
-        else:
-            cur.append(ch)
-    chunk = "".join(cur).strip()
-    if chunk:
-        chunks.append(chunk)
-    return chunks
+_MM_KINDS = {"flowchart": "flow", "flowchart-elk": "flow", "graph": "flow", "sequencediagram": "seq", "erdiagram": "schema",
+             "statediagram": "flow", "statediagram-v2": "flow"}
+_MM_OTHER = ("pie", "classdiagram", "classdiagram-v2", "gantt", "journey", "gitgraph",
+             "mindmap", "timeline", "quadrantchart", "xychart", "xychart-beta", "sankey", "sankey-beta", "block", "block-beta",
+             "architecture-beta", "requirementdiagram", "c4context", "c4container", "c4component", "kanban", "packet-beta",
+             "radar-beta", "treemap-beta", "zenuml")
+_FOCAL = ("focal", "accent", "highlight", "primary")  # class names that mean "this one matters"
 
 
-def _mermaid_lines(text):
-    """(title, [(line number, stripped line)]): front matter title pulled out, comments dropped."""
-    raw = str(text).replace("\r\n", "\n").split("\n")
-    title, start = "", 0
-    if raw and raw[0].strip() == "---":
-        for j in range(1, len(raw)):
-            if raw[j].strip() == "---":
-                for fm in raw[1:j]:
-                    if fm.strip().lower().startswith("title:"):
-                        title = fm.split(":", 1)[1].strip().strip("\"'")
-                start = j + 1
-                break
-    out = []
-    for k in range(start, len(raw)):
-        s = raw[k].strip()
-        if not s or s.startswith("%%"):
-            continue
-        # a ; ends a statement too, so "flowchart TD; A --> B" works on one line
-        for c in (_split_mermaid_semicolons(s) if ";" in s else [s]):
-            if not c.startswith("%%"):
-                out.append((k + 1, c))  # the line number in the file, front matter included
-    return title, out
+class _Notes:
+    """The errors and warnings a parse collects. A warning is given once, however many lines earn it."""
+
+    def __init__(self):
+        self.errors, self.warnings, self.looks = [], [], 0
+
+    def error(self, ln, msg, fix):
+        self.errors.append({"msg": f"line {ln}: {msg}", "fix": fix})
+
+    def warn(self, msg, fix):
+        if not any(w["msg"] == msg for w in self.warnings):
+            self.warnings.append({"msg": msg, "fix": fix})
+
+    def done(self, spec):
+        if self.looks:
+            self.warn(f"{self.looks} styling line{'s are' if self.looks > 1 else ' is'} not drawn",
+                      "style the figure with --style FILE (describe style)")
+        return dict(spec, budget=False), self.errors, self.warnings  # budget: the author chose its size
 
 
-def _mermaid_front(text):
-    """The front matter's top-level `key: value` lines, keys in lower case ({} when there is none):
-    Mermaid's own title, and fit, where the figure goes (slide, page or column), which Mermaid
-    passes over."""
-    raw = str(text).replace("\r\n", "\n").split("\n")
-    out = {}
-    if raw and raw[0].strip() == "---":
-        for j in range(1, len(raw)):
-            if raw[j].strip() == "---":
-                for fm in raw[1:j]:
+# ---------- the text as statements ----------
+
+def _split(raw):
+    """(front matter as {key in lower case: value}, the lines as [(number in the file, text)]), without
+    the ``` fence, %% comments, %%{init}%% and accDescr {} blocks."""
+    lines = str(raw).lstrip("\ufeff").replace("\r\n", "\n").split("\n")
+    first = next((k for k, s in enumerate(lines) if s.strip()), 0)
+    if lines[first].strip().startswith("```"):
+        end = next((k for k in range(first + 1, len(lines)) if lines[k].strip().startswith("```")), len(lines))
+        lines = [""] * (first + 1) + lines[first + 1:end]
+        first = next((k for k, s in enumerate(lines) if s.strip()), 0)
+    front = {}
+    if lines[first].strip() == "---":
+        for j in range(first + 1, len(lines)):
+            if lines[j].strip() == "---":
+                for fm in lines[first + 1:j]:
                     if fm[:1] not in (" ", "\t") and ":" in fm:
                         k, v = fm.split(":", 1)
-                        out[k.strip().lower()] = v.split("#", 1)[0].strip().strip("\"'")
+                        front[k.strip().lower()] = re.sub(r"\s#.*$", "", v).strip().strip("\"'")
+                lines[:j + 1] = [""] * (j + 1)
                 break
+    body = "\n".join(lines)
+    if "%%{" in body or "accDescr" in body:
+        body = re.sub(r"%%\{.*?\}%%|accDescr\s*\{[^}]*\}", lambda m: "\n" * m.group(0).count("\n"), body, flags=re.S)
+    lines = ((k, _uncommented(s.strip())) for k, s in enumerate(body.split("\n"), 1))
+    return front, [(k, s) for k, s in lines if s]
+
+
+def _joined(lines):
+    """A flowchart's lines, with a quoted label or an @{ ... } that runs over line breaks on one line."""
+    out = []
+    held = False
+    for k, s in lines:
+        if held:
+            k, s = out[-1][0], out.pop()[1] + " " + s
+        out.append((k, s))
+        held = s.count('"') % 2 or re.search(r"@\{[^}]*$", s)
     return out
+
+
+def _uncommented(s):
+    """A line without the %% comment that ends it."""
+    if "%%" not in s:
+        return s
+    for m in re.finditer(r"(?:^|\s)%%", s):
+        if s.count('"', 0, m.start()) % 2 == 0:
+            return s[:m.start()].rstrip()
+    return s
+
+
+def _statements(line, quotes=True):
+    """A line cut at the ; that end statements: not those in quotes, in brackets, or closing an entity
+    such as #35; or &amp;."""
+    if ";" not in line:
+        return [line]
+    out, start, quoted, depth = [], 0, False, 0
+    for k, ch in enumerate(line):
+        if ch == '"' and quotes:
+            quoted = not quoted
+        elif not quoted and ch in "[({":
+            depth += 1
+        elif not quoted and ch in "])}":
+            depth = max(0, depth - 1)
+        elif ch == ";" and not quoted and not depth and not re.search(r"[#&]\w+$", line[start:k]):
+            out.append(line[start:k].strip())
+            start = k + 1
+    return [s for s in (*out, line[start:].strip()) if s]
 
 
 def _mermaid_kind(text):
     """'flow', 'seq', or 'schema' for Mermaid text we read; the Mermaid keyword for one we do not;
     None when the text is not Mermaid at all."""
-    _, lines = _mermaid_lines(text)
+    lines = _split(text)[1]
     if not lines:
         return None
-    head = lines[0][1].split()[0].lower().rstrip(":;")
-    if head in _MM_KINDS:
-        return _MM_KINDS[head]
-    known = ("pie", "classdiagram", "statediagram", "statediagram-v2", "gantt", "journey", "gitgraph",
-             "mindmap", "timeline", "quadrantchart", "xychart-beta", "sankey-beta", "block-beta",
-             "architecture-beta", "requirementdiagram", "c4context", "kanban", "packet-beta", "radar-beta")
-    return head if head in known else None
+    head = re.split(r"[\s;:]", lines[0][1], maxsplit=1)[0].lower()
+    return _MM_KINDS.get(head) or (head if head in _MM_OTHER else None)
 
 
 def _mm_text(s):
-    """A Mermaid label as plain text: quotes, <br>, markdown marks, and entity codes removed."""
-    import re
+    """A Mermaid label as plain text: quotes, tags, markdown marks and entity codes read or removed."""
     s = str(s or "").strip()
-    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'`":
-        s = s[1:-1]
+    if len(s) >= 2 and s[0] == s[-1] == '"':
+        s = s[1:-1].strip()
+    if len(s) >= 2 and s[0] == s[-1] == "`":  # a markdown string
+        s = re.sub(r"(?<![\w*_])([*_])(?=\S)(.+?)(?<=\S)\1(?![\w*_])", r"\2", re.sub(r"\*\*(.+?)\*\*", r"\1", s[1:-1], flags=re.S))
     s = re.sub(r"<br\s*/?>|\\n", " ", s, flags=re.I)
-    s = s.replace("**", "").replace("`", "").replace("#quot;", '"').replace("#amp;", "&")
+    s = re.sub(r"</?(?:b|i|u|s|em|strong|code|small|big|sub|sup|span|div|p|font|center)(?:\s[^>]*)?>", "", s, flags=re.I)
+    s = re.sub(r"\*\*(.+?)\*\*", r"\1", s).replace("`", "")
+    if re.search(r"[#&]\w+;", s):
+        import html
+        s = html.unescape(re.sub(r"#(\d+);", r"&#\1;", re.sub(r"#([A-Za-z]\w*);", r"&\1;", s)))
     return " ".join(s.split())
 
+
+# ---------- flowchart ----------
 
 # (open, close, shape, tag); longer openers first so "([" is not read as "("
 _MM_SHAPES = [("(((", ")))", "oval", ""), ("([", "])", "oval", ""), ("((", "))", "oval", ""),
               ("[(", ")]", "rect", "DB"), ("[[", "]]", "rect", ""), ("{{", "}}", "rect", ""),
-              ("[/", "/]", "rect", ""), ("[\\", "\\]", "rect", ""), ("[/", "\\]", "rect", ""),
+              ("[/", "/]", "rect", ""), ("[/", "\\]", "rect", ""), ("[\\", "\\]", "rect", ""),
               ("[\\", "/]", "rect", ""), ("[", "]", "rect", ""), ("(", ")", "rect", ""),
               ("{", "}", "diamond", ""), (">", "]", "rect", "")]
+_MM_NAMED = {**dict.fromkeys(("diam", "decision", "diamond", "question"), ("diamond", "")),  # A@{shape: NAME}
+             **dict.fromkeys(("stadium", "terminal", "pill", "circle", "circ", "start", "stop", "sm-circ", "small-circle",
+                              "dbl-circ", "double-circle", "fr-circ", "framed-circle"), ("oval", "")),
+             **dict.fromkeys(("cyl", "cylinder", "database", "db", "disk", "lin-cyl", "lined-cylinder", "das", "h-cyl",
+                              "horizontal-cylinder"), ("rect", "DB"))}
+_ID = re.compile(r"\w(?:[\w./]|-(?=\w))*")
+_LINK = re.compile(r"([xo]|<)?(--+[-xo>]|-\.+-[xo>]?|==+[=xo>]|~~~+)")
+_LINK_OPEN = re.compile(r"([xo]|<)?(--|-\.|==)\s*")
+_LINK_CLOSE = {"--": re.compile(r"\s*(--+[-xo>])"), "-.": re.compile(r"\s*(\.+-[xo>]?)"), "==": re.compile(r"\s*(==+[=xo>])")}
+_LINK_FIX = "join nodes with -->, ---, -.-> or ==>; a label goes in -->|label|"
 
 
-def _mm_flow(lines, title):
-    import re
-    nodes, order, edges, groups, stack = {}, [], [], {}, []
-    errors, warnings = [], []
-    styled = 0  # classDef, class, style, linkStyle and click lines, which are read past
-    id_re = re.compile(r"[^\W][\w.]*", re.U)
-    simple = re.compile(r"(<)?(-{2,}>|-{3,}|-\.+->|-\.+-|={2,}>|={3,}|-{2,}[xo]|~~~)(?:\|([^|]*)\|)?")
-    texty = re.compile(r"(--|-\.|==)\s+(.+?)\s+(-{2,}>|-{3,}|\.-+>|\.-+|={2,}>|={3,}|-{2,}[xo])")
+def _link_at(s, i, ln, notes):
+    """The link at s[i:] as (left end, body with its right end, label, where it ends), or None."""
+    m = _LINK.match(s, i)
+    if m:
+        if m.group(2)[-1] in "xo" and re.match(r"[a-z]\w*\s*(?:--|==|\.-)", s[m.end():]):
+            word = re.match(r"\w+", s[m.end() - 1:]).group(0)
+            notes.error(ln, f"'--{word}' reads as a {'cross' if word[0] == 'x' else 'circle'} arrow to '{word[1:]}'",
+                        f"write -->|{word}| for the label '{word}'")
+            return None
+        end, label = m.end(), ""
+        bar = re.match(r'\s*\|\s*(?:"([^"]*)"|([^|]*))\s*\|', s[end:])
+        if bar:
+            end, label = end + bar.end(), bar.group(1) if bar.group(1) is not None else bar.group(2)
+        return m.group(1), m.group(2), _mm_text(label), end
+    m = _LINK_OPEN.match(s, i)
+    if not m:
+        return None
+    j = m.end()
+    quoted = re.match(r'"[^"]*"', s[j:])
+    close = _LINK_CLOSE[m.group(2)].search(s, j + quoted.end() if quoted else j)
+    if close and close.start() > j:
+        return m.group(1), m.group(2) + close.group(1), _mm_text(s[j:close.start()]), close.end()
+    if m.group(1) == "<" and m.group(2) == "--":  # A <-- B
+        return "<", "---", "", j
+    return None
+
+
+def _shape_end(s, j, op, cl):
+    """Where the shape opened before j closes, or -1. Quoted text may hold any bracket."""
+    if s[j:].lstrip()[:1] == '"':
+        q = s.find('"', s.index('"', j) + 1)
+        return s.find(cl, q + 1) if q >= 0 else -1
+    if len(cl) > 1 or op == ">":
+        return s.find(cl, j)
+    depth = 1
+    for k in range(j, len(s)):
+        depth += (s[k] == op) - (s[k] == cl)
+        if not depth:
+            return k
+    return -1
+
+
+def _mm_flow(lines, title, direction):
+    nodes, edges, groups, stack = {}, [], {}, []
+    notes, edge_ids = _Notes(), set()
 
     def node_at(s, i, ln):
-        m = id_re.match(s, i)
+        m = _ID.match(s, i)
         if not m:
             return None, i
         nid, i = m.group(0), m.end()
         name, shape, tag = None, None, ""
-        for op, cl, sh, tg in _MM_SHAPES:
-            if s.startswith(op, i):
-                j = i + len(op)
-                if j < len(s) and s[j] == '"':
-                    q = s.find('"', j + 1)
-                    k = s.find(cl, q + 1) if q >= 0 else -1
-                else:
-                    k = s.find(cl, j)
-                if k < 0:
-                    errors.append({"msg": f"line {ln}: '{op}' opened after '{nid}' is never closed", "fix": f"close it with '{cl}'"})
-                    return None, len(s)
-                name, shape, tag, i = _mm_text(s[j:k]), sh, tg, k + len(cl)
-                break
-        focal = False
-        cm = re.match(r":::([\w-]+)", s[i:])
+        if s.startswith("@{", i):
+            k = s.find("}", i)
+            k = len(s) if k < 0 else k
+            at = {a.lower(): b.strip() for a, b in re.findall(r'(\w+)\s*:\s*("[^"]*"|[^,"}]+)', s[i + 2:k])}
+            i = k + 1
+            shape, tag = _MM_NAMED.get(at.get("shape", "").strip('"').lower(), ("rect", ""))
+            name = _mm_text(at["label"]) if "label" in at else None
+        else:
+            opened = [x for x in _MM_SHAPES if s.startswith(x[0], i)]
+            opened = [x for x in opened if len(x[0]) == len(opened[0][0])]
+            ends = [(k, x) for x in opened for k in [_shape_end(s, i + len(x[0]), x[0], x[1])] if k >= 0]
+            if opened and not ends:
+                op, cl = opened[0][:2]
+                notes.error(ln, f"'{op}' opened after '{nid}' is never closed", f"close it with '{cl}'")
+                return None, len(s)
+            if ends:
+                k, (op, cl, shape, tag) = min(ends)
+                name, i = _mm_text(s[i + len(op):k]), k + len(cl)
+        n = nodes.setdefault(nid, {"id": nid, "name": nid})
+        cm = re.compile(r":::(\w(?:\w|-(?=\w))*)").match(s, i)
         if cm:
-            focal = cm.group(1).lower() in ("focal", "accent", "highlight", "primary")
-            i += cm.end()
-        if nid not in nodes:
-            nodes[nid] = {"id": nid, "name": nid}
-            order.append(nid)
-        n = nodes[nid]
+            i = cm.end()
+            if cm.group(1).lower() in _FOCAL:
+                n["focal"] = True
         if name is not None:
-            fa = re.search(r"fa[srb]?:fa-([\w-]+)", name)
+            if re.search(r"[\])}]\s*(?:-->|---|-\.|==>)", name):  # the quote ran on into the lines below
+                notes.error(ln, f"the quote in '{nid}' is never closed", 'end the label with " before its bracket')
+                return None, len(s)
+            fa = re.search(r"fa[srbl]?:fa-([\w-]+)", name)
             if fa:
                 name = _mm_text(name.replace(fa.group(0), ""))
                 if _FA_ICONS.get(fa.group(1)):
                     n["icon"] = _FA_ICONS[fa.group(1)]
-                elif not any(f"fa-{fa.group(1)};" in w["msg"] for w in warnings):
-                    warnings.append({"msg": f"line {ln}: no built-in icon for fa-{fa.group(1)}; drawn without one",
-                                     "fix": "use one of: " + ", ".join(sorted(_FA_ICONS))})
+                else:
+                    notes.warn(f"no built-in icon for fa-{fa.group(1)}; drawn without one", "use one of: " + ", ".join(sorted(_FA_ICONS)))
             n["name"] = name or nid
         if shape and shape != "rect":
             n["shape"] = shape
         if tag:
             n["tag"] = tag
-        if focal:
-            n["focal"] = True
-        if stack and "group" not in n:
-            n["group"] = stack[-1]
+        if stack:
+            n.setdefault("group", stack[-1])
         return nid, i
 
-    def group_at(s, i, ln):
+    def nodes_at(s, i, ln):
         ids = []
         while True:
-            while i < len(s) and s[i] == " ":
-                i += 1
-            nid, i = node_at(s, i, ln)
+            nid, i = node_at(s, i + len(s[i:]) - len(s[i:].lstrip()), ln)
             if nid is None:
                 return ids, i
             ids.append(nid)
-            m = re.match(r"\s*&\s*", s[i:])
+            m = re.compile(r"\s*&\s*").match(s, i)
             if not m:
                 return ids, i
-            i += m.end()
+            i = m.end()
 
-    for ln, line in lines[1:]:
-        low = line.lower()
-        if low.startswith("subgraph"):
+    def add(prev, nxt, left, body, label, eid):
+        head = body[-1] if body[-1] in "xo>" and body[0] != "~" else ""
+        if left and not head:
+            prev, nxt = nxt, prev
+        if left in ("x", "o") or head in ("x", "o"):
+            notes.warn("cross and circle ends (--x, --o) are drawn as plain arrowheads", "put what the end means in the arrow's label")
+        for a in prev:
+            for b in nxt:
+                e = {"from": a, "to": b}
+                if label:
+                    e["label"] = label
+                if "." in body:
+                    e["async"] = True
+                if "=" in body:
+                    e["focal"] = True
+                if "~" in body:
+                    e["hidden"] = True
+                elif left and head:
+                    e["arrow"] = "both"
+                elif not left and not head:
+                    e["arrow"] = "none"
+                edges.append(e)
+
+    for ln, line in lines:
+        word = re.match(r"[A-Za-z]+", line)
+        word = word.group(0) if word and re.match(r"\s+[^\s\-=~&.<@|:]|\s*$", line[word.end():]) else ""  # not `style --> B`
+        if word == "subgraph":
             rest = line[8:].strip()
             m = re.match(r'([^\s\["]+)\s*\[\s*(.*?)\s*\]$', rest)
-            gid, name = (m.group(1), _mm_text(m.group(2))) if m else (_mm_text(rest) or f"group{len(groups) + 1}", _mm_text(rest))
-            gid = gid if re.fullmatch(r"[\w.-]+", gid) else re.sub(r"\W+", "_", gid).strip("_") or f"group{len(groups) + 1}"
+            name = _mm_text(m.group(2) if m else rest)
+            gid = m.group(1) if m else rest.strip('"')
+            gid = (gid if re.fullmatch(r"[\w./-]+", gid) else re.sub(r"\W+", "_", gid).strip("_")) or f"group{len(groups) + 1}"
+            g = groups.setdefault(gid, {"id": gid, "name": name or gid})
             if stack:
-                warnings.append({"msg": f"line {ln}: nested subgraph '{name}' is drawn beside its parent, not inside it",
-                                 "fix": "flatten the nesting if the frame matters"})
-            groups.setdefault(gid, {"id": gid, "name": name or gid})
+                g.setdefault("parent", stack[-1])
             stack.append(gid)
-            continue
-        if low == "end":
+        elif word == "end" and line == "end":
+            if not stack:
+                notes.error(ln, "'end' closes no subgraph", "remove it")
+            stack[-1:] = []
+        elif word == "direction":
             if stack:
-                stack.pop()
-            continue
-        if re.match(r"(classdef|class|style|linkstyle|click)\b", low):
-            styled += 1
-            continue
-        if re.match(r"(direction|acctitle|accdescr)\b", low):
-            continue
-        for stmt in [p.strip() for p in line.split(";") if p.strip()]:
-            before = len(errors)
-            prev, i = group_at(stmt, 0, ln)
-            if not prev:
-                if len(errors) > before:
-                    continue
-                errors.append({"msg": f"line {ln}: cannot read '{stmt[:40]}'",
-                               "fix": "write 'A[Label] --> B{Question?}' style lines"})
-                continue
-            while True:
-                rest = stmt[i:].lstrip()
-                if not rest:
+                notes.warn("a subgraph's own direction is not drawn; the figure's applies to all of it", "set it once: flowchart LR")
+            else:
+                direction = line.split()[-1].upper()
+        elif word == "class" and line.split()[-1].lower() in _FOCAL:
+            for nid in re.split(r"[\s,]+", line)[1:-1]:
+                nodes.setdefault(nid, {"id": nid, "name": nid})["focal"] = True
+        elif word in ("classDef", "class", "style", "linkStyle", "click"):
+            notes.looks += 1
+        elif re.match(r"acc(Title|Descr)\s*:", line):
+            pass
+        elif re.match(r"[\w-]+@\{", line) and line[:line.index("@")] in edge_ids:
+            notes.looks += 1  # e1@{ animate: true }
+        else:
+            before = len(notes.errors)
+            prev, i = nodes_at(line, 0, ln)
+            if not prev and len(notes.errors) == before:
+                notes.error(ln, f"cannot read '{line[:40]}'", "write lines such as A[Label] --> B{Question?}")
+            while prev and line[i:].strip():
+                i += len(line[i:]) - len(line[i:].lstrip())
+                eid = re.compile(r"([\w-]+)@(?=[xo<]?(?:--|-\.|==|~~~))").match(line, i)
+                if eid:
+                    edge_ids.add(eid.group(1))
+                    i = eid.end()
+                link = _link_at(line, i, ln, notes)
+                if not link:
+                    if len(notes.errors) == before:
+                        notes.error(ln, f"cannot read '{line[i:i + 30]}' after '{prev[-1]}'", _LINK_FIX)
                     break
-                off = len(stmt) - len(rest)
-                m = simple.match(rest)
-                label, arrow = "", None
-                if m:
-                    arrow, label = m.group(2), _mm_text(m.group(3) or "")
-                else:
-                    m = texty.match(rest)
-                    if m:
-                        arrow, label = m.group(1) + m.group(3), _mm_text(m.group(2))
-                if not m:
-                    errors.append({"msg": f"line {ln}: cannot read '{rest[:30]}' after '{prev[-1]}'",
-                                   "fix": "join nodes with -->, ---, -.->, or ==>; labels go in -->|label|"})
-                    break
-                nxt, i = group_at(stmt, off + m.end(), ln)
+                nxt, i = nodes_at(line, link[3], ln)
                 if not nxt:
-                    errors.append({"msg": f"line {ln}: arrow from '{prev[-1]}' has no target", "fix": "add the node after the arrow"})
+                    if len(notes.errors) == before:
+                        notes.error(ln, f"the arrow from '{prev[-1]}' has no target", "add the node after the arrow")
                     break
-                for a in prev:
-                    for b in nxt:
-                        e = {"from": a, "to": b}
-                        if label:
-                            e["label"] = label
-                        if "." in arrow:
-                            e["async"] = True
-                        if "=" in arrow:
-                            e["focal"] = True
-                        edges.append(e)
+                add(prev, nxt, *link[:3], eid)
                 prev = nxt
-    # An arrow to a subgraph's id lands on that group's first member, not on a stray box.
-    firsts = {}
-    for nid in order:
-        g = nodes[nid].get("group")
-        if g and g not in firsts:
-            firsts[g] = nid
+    if stack:
+        notes.errors.append({"msg": f"subgraph '{groups[stack[-1]]['name']}' is never closed", "fix": "add a line with end"})
+    _group_arrows(nodes, edges, groups, notes)
+    if sum(1 for n in nodes.values() if n.get("focal")) > 2:  # a class on many nodes is a color, not a focus
+        for n in nodes.values():
+            n.pop("focal", None)
+        notes.looks += 1
+    spec = {"title": title, "nodes": list(nodes.values()), "edges": edges, "groups": list(groups.values())}
+    if direction in ("LR", "RL"):
+        spec["direction"] = "LR"
+    if direction in ("RL", "BT"):
+        notes.warn(f"direction {direction} is drawn {'left to right' if direction == 'RL' else 'top-down'}", f"write {'LR' if direction == 'RL' else 'TD'}")
+    return notes.done(spec)
+
+
+def _group_arrows(nodes, edges, groups, notes):
+    """An arrow to a subgraph's id goes to the box its flow enters by, one from it leaves by the box it
+    ends in; an empty subgraph is drawn as a box."""
+    def inside(gid):
+        kids = {g["id"] for g in groups.values() if g.get("parent") == gid}
+        return [n for n in nodes if n not in groups and nodes[n].get("group") == gid] + [n for k in kids for n in inside(k)]
+    members = {gid: inside(gid) for gid in groups}
+    for gid in [g for g in groups if not members[g]]:
+        g = groups.pop(gid)
+        nodes.setdefault(gid, {"id": gid, "name": g["name"]})["name"] = g["name"]
+        if g.get("parent"):
+            nodes[gid]["group"] = g["parent"]
+    inner = [(e["from"], e["to"]) for e in edges]
+    for e in list(edges):
+        for end, other in (("to", 1), ("from", 0)):
+            gid = e[end]
+            if gid not in groups:
+                continue
+            mine = members[gid]
+            hit = {pair[other] for pair in inner if pair[0] in mine and pair[1] in mine}
+            e[end] = next((n for n in (mine if end == "to" else mine[::-1]) if n not in hit), mine[0 if end == "to" else -1])
+            notes.warn(f"an arrow {end} the subgraph '{groups[gid]['name']}' is drawn {end} its box '{nodes[e[end]]['name']}'",
+                       "name the box it should join")
+        if e["from"] == e["to"] and (e["from"], e["to"]) not in inner:
+            edges.remove(e)
     for gid in groups:
-        if gid in nodes and gid in firsts and nodes[gid].get("name") == gid and not nodes[gid].get("group"):
-            for e in edges:
-                for k in ("from", "to"):
-                    if e[k] == gid:
-                        e[k] = firsts[gid]
-            order.remove(gid)
-            del nodes[gid]
-    spec = {"title": title, "nodes": [nodes[n] for n in order], "edges": edges,
-            "groups": [g for g in groups.values()]}
-    spec["budget"] = False  # drawn as written: the author chose its size
-    if styled:
-        warnings.append({"msg": f"{styled} classDef, class, style, linkStyle or click line{'s are' if styled > 1 else ' is'} not drawn",
-                         "fix": "style the figure with --style FILE, a JSON stylesheet (describe style)"})
-    return spec, errors, warnings
+        nodes.pop(gid, None)
+
+
+# ---------- sequenceDiagram ----------
+
+_ARROWS = ("<<-->>", "<<->>", "-->>", "->>", "--)", "-)", "--x", "-x", "-->", "->")  # -x last: "web-xapp->>db"
+_BLOCKS = {"loop": "loop", "alt": "", "opt": "opt", "par": "par", "par_over": "par", "critical": "critical", "break": "break",
+           "else": "else", "and": "and", "option": "option"}
+
+
+def _message(line):
+    """(from, arrow, to, text) of a message line, or None."""
+    head, _, text = line.partition(":")
+    for arrow in _ARROWS:
+        a, found, b = head.partition(arrow)
+        a, b = a.strip(), b.strip().lstrip("+-").strip()
+        if found and a and b:
+            return a, arrow, b, _mm_text(text)
+    return None
 
 
 def _mm_seq(lines, title):
-    import re
-    actors, aid, messages, errors, warnings = [], {}, [], [], []
-    msg = re.compile(r"^(.+?)\s*(-->>|->>|--\)|-\)|--x|-x|-->|->)\s*([+-])?\s*(.+?)\s*:\s*(.*)$")
+    actors, messages, notes = {}, [], _Notes()
+    blocks, box, number, waiting = [], None, None, []  # waiting: notes above the first message
 
-    def actor(name, label=None, kind=None):
-        name = name.strip()
-        if name not in aid:
-            aid[name] = len(actors)
-            actors.append({"id": name, "name": _mm_text(label) if label else name})
-        elif label:
-            actors[aid[name]]["name"] = _mm_text(label)
-        if kind == "actor":
-            actors[aid[name]]["tag"] = "USER"
-    skipped = 0
-    for ln, line in lines[1:]:
-        low = line.lower()
-        m = re.match(r"^(participant|actor)\s+(.+?)(?:\s+as\s+(.+))?$", line, re.I)
+    def actor(name, label=None, tag=None):
+        name = _mm_text(name)
+        a = actors.setdefault(name, {"id": name, "name": name})
+        if label:
+            a["name"] = _mm_text(label)
+        if tag or (box and not a.get("tag")):
+            a["tag"] = tag or box
+        return name
+
+    for ln, line in lines:
+        m = re.match(r"(?:create\s+)?(participant|actor)\s+(.+?)(?:@\{(.*)\})?(?:\s+as\s+(.+))?$", line, re.I)
         if m:
-            actor(m.group(2), m.group(3), m.group(1).lower())
+            alias = re.search(r'"?alias"?\s*:\s*"([^"]*)"', m.group(3) or "")
+            name, label = m.group(2), m.group(4) or (alias and alias.group(1))
+            if label and name[0] == '"' and re.fullmatch(r"\w+", label):  # "Web App" as W, the PlantUML way round
+                name, label = label, name
+            actor(name, label, "USER" if m.group(1).lower() == "actor" else None)
             continue
-        if low.startswith("title"):
-            title = line[5:].strip(" :")
-            continue
-        m = msg.match(line)
+        m = re.match(r"note\s+(?:left\s+of|right\s+of|over)\s+([^:]+):\s*(.*)$", line, re.I)
         if m:
-            a, arrow, _, b, text = m.groups()
-            actor(a)
-            actor(b)
-            item = {"from": a.strip(), "to": b.strip(), "label": _mm_text(text)}
-            if arrow in ("-->>", "-->", "--x"):
+            for name in m.group(1).split(","):
+                actor(name)
+            note = _mm_text(m.group(2))
+            if messages:
+                last = messages[-1]
+                last["label"] = f"{last['label']} ({note})" if last["label"] else f"({note})"
+            else:
+                waiting.append(note)
+            continue
+        said = _message(line)
+        word, _, rest = line.partition(" ")
+        word, rest = word.lower().rstrip(":"), _mm_text(rest)
+        if word in _BLOCKS and not (said and word != line.split()[0].rstrip(":")):  # "Loop worker->>DB: x" is a message
+            if word in ("else", "and", "option"):
+                if not blocks:
+                    notes.error(ln, f"'{word}' is outside a block", "open it first: alt, par or critical")
+                    continue
+                blocks.pop()
+            kind = _BLOCKS[word]
+            blocks.append(": ".join(x for x in (kind, rest) if x) or "alt")
+        elif word == "rect" and not said:
+            blocks.append(None)
+            notes.looks += 1
+        elif word == "box" and not said:
+            color = re.match(r"(?:rgba?|hsla?)\([^)]*\)\s*|transparent\b\s*", rest, re.I)
+            rest = rest[color.end():] if color else rest
+            if not color and rest:
+                from .style.parse import NAMED
+                first, _, more = rest.partition(" ")
+                rest = more if first.lower() in NAMED else rest
+            box = rest or " "
+        elif line.lower() == "end":
+            if box is not None:
+                box = None
+            elif blocks:
+                blocks.pop()
+            else:
+                notes.error(ln, "'end' closes nothing", "remove it")
+        elif word == "autonumber" and not said:
+            first = re.match(r"\d+", rest)
+            number = int(first.group(0)) if first else (None if rest == "off" else 1)
+        elif word in ("title", "acctitle", "accdescr") and not said:
+            title = rest or title if word == "title" else title
+        elif word in ("activate", "deactivate", "destroy", "link", "links", "properties", "details") and not said:
+            notes.looks += 1
+        elif said:
+            a, arrow, b, text = said
+            guard = "".join(f"[{g}] " for g in blocks if g)
+            count = f"{number}. " if number is not None else ""
+            number = number + 1 if number is not None else None
+            text = " ".join(x for x in (text, *(f"({w})" for w in waiting)) if x)
+            waiting = []
+            item = {"from": actor(a), "to": actor(b), "label": (count + guard + text).strip()}
+            if "--" in arrow:
                 item["reply"] = True
             if ")" in arrow:
                 item["async"] = True
+            if arrow in ("-x", "--x"):
+                item["label"] = f"{item['label']} (lost)".strip()
             messages.append(item)
-            continue
-        if re.match(r"(note|loop|alt|else|opt|par|and|critical|option|break|rect|end|activate|deactivate|"
-                    r"autonumber|box|create|destroy|links?|properties|details)\b", low):
-            skipped += 1
-            continue
-        errors.append({"msg": f"line {ln}: cannot read '{line[:40]}'", "fix": "write 'A->>B: message' lines"})
-    if skipped:
-        warnings.append({"msg": f"{skipped} notes, blocks, or activations are not drawn",
-                         "fix": "put what matters in the message labels"})
-    spec = {"title": title, "actors": actors, "messages": messages}
-    spec["budget"] = False  # drawn as written: the author chose its size
-    return spec, errors, warnings
+            if arrow[0] == "<":  # both ways: there and back
+                messages.append({"from": item["to"], "to": item["from"], "label": "", "reply": True})
+        else:
+            notes.error(ln, f"cannot read '{line[:40]}'", "write lines such as A->>B: message")
+    if blocks or box is not None:
+        notes.errors.append({"msg": "a block is never closed", "fix": "add a line with end"})
+    if waiting and not notes.errors:
+        notes.errors.append({"msg": "a note has no message to stand on", "fix": "add a message, such as A->>B: hello"})
+    for a in actors.values():
+        if a.get("tag") == " ":
+            del a["tag"]
+    return notes.done({"title": title, "actors": list(actors.values()), "messages": messages})
+
+
+# ---------- erDiagram ----------
+
+_CARD = {"|o": "0..1", "o|": "0..1", "||": "1", "}o": "N", "o{": "N", "}|": "1..N", "|{": "1..N"}
+_CARD_WORDS = {"zero or more": "N", "zero or many": "N", "many(0)": "N", "many(1)": "1..N", "many": "N", "0+": "N",
+               "one or more": "1..N", "one or many": "1..N", "1+": "1..N", "zero or one": "0..1", "one or zero": "0..1",
+               "only one": "1", "one": "1", "1": "1"}  # longer before shorter: the pattern tries them in this order
+_WORDS = "|".join(re.escape(w) for w in _CARD_WORDS)
+_ENTITY = r'(?:"([^"]+)"|([\w.-]*\w))'
+_RELATION = re.compile(rf'{_ENTITY}\s*(?:(\|o|\|\||\}}o|\}}\|)(--|\.\.|\.-|-\.)(o\||\|\||o\{{|\|\{{)\s*'
+                       rf'|\s({_WORDS})\s+(to|optionally\s+to)\s+({_WORDS})\s+){_ENTITY}\s*(?::\s*(.*))?$', re.I)
+_ER_FIX = "write lines such as A ||--o{ B : places, or A { type name PK }"
 
 
 def _mm_er(lines, title):
-    import re
-    tables, order, rels, errors, warnings = {}, [], [], [], []
-    rel = re.compile(r"^([\w-]+)\s*(\|o|\|\||\}o|\}\|)(--|\.\.)(o\||\|\||o\{|\|\{)\s*([\w-]+)\s*:\s*(.*)$")
+    tables, relations, notes = {}, [], _Notes()
+    comments = 0
 
-    def table(name):
-        if name not in tables:
-            tables[name] = {"id": name, "name": name, "columns": []}
-            order.append(name)
-        return tables[name]
+    def table(name, label=None):
+        t = tables.setdefault(name, {"id": name, "name": name, "columns": []})
+        if label:
+            t["name"] = _mm_text(label)
+        return t
+
+    def columns(t, text, ln):
+        nonlocal comments
+        words = re.findall(r'"[^"]*"|,|(?:\([^)]*\)|[^\s,"(])+', text)
+        while words:
+            if len(words) < 2 or words[1] == "," or words[1][0] == '"':
+                notes.error(ln, f"the column '{' '.join(words)[:40]}' needs a type and a name", "write them in that order: string email")
+                return
+            col = {"name": words[1], "type": words[0]}
+            words = words[2:]
+            while words and (words[0] == "," or words[0].upper() in ("PK", "FK", "UK")):
+                key = words.pop(0).upper()
+                if key in ("PK", "FK"):
+                    col[key.lower()] = True
+                elif key == "UK":
+                    col["type"] += " UK"
+            if words and words[0][0] == '"':
+                words.pop(0)
+                comments += 1
+            t["columns"].append(col)
+
     cur = None
-    for ln, line in lines[1:]:
+    for ln, line in lines:
         if cur is not None:
-            if line.startswith("}"):
-                cur = None
+            body, end, line = line.partition("}") if '"' not in line else (line, "", "") if line[-1] != "}" else (line[:-1], "}", "")
+            columns(cur, body, ln)
+            if not end:
                 continue
-            parts = line.split('"', 1)[0].split()  # a quoted comment is not part of the keys
-            if len(parts) >= 2:
-                keys = set(re.split(r"[\s,]+", " ".join(parts[2:]).upper()))
-                col = {"name": parts[1], "type": parts[0]}
-                if "PK" in keys:
-                    col["pk"] = True
-                if "FK" in keys:
-                    col["fk"] = True
-                if "UK" in keys:
-                    col["unique"] = True
-                cur["columns"].append(col)
-            continue
-        m = re.match(r"^([\w-]+)\s*\{\s*$", line)
+            cur, line = None, line.strip()
+            if not line:
+                continue
+        m = _RELATION.match(line)
         if m:
-            cur = table(m.group(1))
-            continue
-        m = rel.match(line)
-        if m:
-            a, left, _, right, b, verb = m.groups()
+            a, b = m.group(1) or m.group(2), m.group(9) or m.group(10)
             table(a)
             table(b)
-            many_l, many_r = "}" in left, "{" in right
-            card = {(False, True): "1:N", (True, False): "N:1", (True, True): "M:N"}.get((many_l, many_r), "1:1")
-            verb = _mm_text(verb)
-            rels.append({"from": a, "to": b, "label": f"{card} {verb}".strip()})
+            left, right = (_CARD.get(x) or _CARD_WORDS[y.lower()] for x, y in ((m.group(3), m.group(6)), (m.group(5), m.group(8))))
+            card = "M:N" if left == right == "N" else f"{left}:{right}"
+            r = {"from": a, "to": b, "label": f"{card} {_mm_text(m.group(11))}".strip()}
+            if "." in (m.group(4) or "") or "optionally" in (m.group(7) or "").lower():
+                r["async"] = True  # dashed: a non-identifying relation
+            relations.append(r)
             continue
-        if re.match(r"^[\w-]+$", line):
-            table(line)
+        if re.match(r"(direction|classDef|class|style)\s", line):
+            notes.looks += line.split()[0] != "direction"
             continue
-        errors.append({"msg": f"line {ln}: cannot read '{line[:40]}'", "fix": "write 'A ||--o{ B : label' or 'A { type name PK }'"})
-    spec = {"title": title, "tables": [tables[n] for n in order], "relations": rels}
-    spec["budget"] = False  # drawn as written: the author chose its size
-    return spec, errors, warnings
+        if re.match(r"(title|accTitle|accDescr)\s*[:\s]", line):
+            title = line[5:].strip(" :") if line.startswith("title") else title
+            continue
+        m = re.match(rf'{_ENTITY}\s*(?:\[\s*("[^"]*"|[^\]]*)\s*\])?(?::::[\w-]+)?\s*(\{{.*)?$', line)
+        if not m:
+            notes.error(ln, f"cannot read '{line[:40]}'", _ER_FIX)
+            continue
+        t = table(m.group(1) or m.group(2), m.group(3))
+        if m.group(4):
+            body = m.group(4)[1:]
+            cur = None if body.rstrip().endswith("}") else t
+            columns(t, body.rstrip()[:-1] if cur is None else body, ln)
+    if cur is not None:
+        notes.errors.append({"msg": f"the columns of '{cur['name']}' are never closed", "fix": "add a line with }"})
+    if comments:
+        notes.warn(f"{comments} column comment{'s are' if comments > 1 else ' is'} not drawn", "put what matters in the column's name or type")
+    return notes.done({"title": title, "tables": list(tables.values()), "relations": relations})
 
+
+# ---------- the spec ----------
 
 def _mermaid_spec(text):
     """Mermaid text as a spec dict. Parse problems ride along in _errors and _warnings."""
-    title, lines = _mermaid_lines(text)
+    front, lines = _split(text)
     kind = _mermaid_kind(text)
     if kind not in ("flow", "seq", "schema"):
         name = lines[0][1].split()[0] if lines else "(empty)"
-        return {"_kind": None, "_errors": [{"msg": f"Mermaid '{name}' is not read yet",
-                                             "fix": "flowchart, graph, sequenceDiagram, and erDiagram are; or use describe for a JSON type"}]}
-    if kind == "flow":
-        head = lines[0][1].split()
-        if len(head) > 1 and head[1].upper() in ("LR", "RL", "BT"):
-            pre = [{"msg": f"direction {head[1].upper()} is drawn top-down", "fix": "this engine lays flows out top to bottom"}]
-        else:
-            pre = []
-        spec, errors, warnings = _mm_flow(lines, title)
-        warnings = pre + warnings
-    elif kind == "seq":
-        spec, errors, warnings = _mm_seq(lines, title)
+        return {"_kind": None, "_errors": [{"msg": f"Mermaid '{name}' is not read",
+                                            "fix": "flowchart, stateDiagram, sequenceDiagram, erDiagram, mindmap, pie and journey are; describe lists the other figures"}]}
+    ln, head = lines[0]
+    first, *more = _statements(head)
+    rest = _joined(lines[1:]) if kind == "flow" else lines[1:]
+    lines = [(ln, s) for s in more] + [(k, s) for k, line in rest for s in _cut(line, kind)]
+    title, words = front.get("title", ""), first.rstrip(":").split()[1:]
+    direction = words[0].upper() if words and kind == "flow" else "TD"
+    if first.lower().startswith("state"):
+        from .mermaid_more import state
+        spec, errors, warnings = state(lines, title)
+    elif kind == "flow":
+        spec, errors, warnings = _mm_flow(lines, title, direction)
+        if direction not in ("TB", "TD", "LR", "RL", "BT") or len(words) > 1:
+            errors.insert(0, {"msg": f"line {ln}: cannot read '{' '.join(words)[:40]}' after {first.split()[0]}",
+                              "fix": "write only the direction there: flowchart TD, or flowchart LR"})
+    elif words and kind == "schema":
+        spec, errors, warnings = _mm_er([(ln, " ".join(words)), *lines], title)
     else:
-        spec, errors, warnings = _mm_er(lines, title)
-    fit = _mermaid_front(text).get("fit")
-    if fit:  # where the figure goes: front matter's fit, as a JSON spec's size.fit
-        if fit.lower() in _FITS:
-            spec["size"] = {"fit": fit.lower()}
-        else:
-            errors = errors + [{"msg": f"front matter fit: {fit} is not one of {', '.join(_FITS)}",
-                                "fix": "fit: slide (a slide or screen), page (a document page) or column (a docs or notes column)"}]
+        spec, errors, warnings = (_mm_seq if kind == "seq" else _mm_er)(lines, title)
+    view = front.get("view", "").lower()  # view: iso, as a JSON spec's view
+    if view:
+        spec["view"] = view
+    fit = front.get("fit", "").lower()  # where the figure goes, as a JSON spec's size.fit; Mermaid passes over it
+    if fit in _FITS:
+        spec["size"] = {"fit": fit}
+    elif fit:
+        errors.append({"msg": f"front matter fit: {fit} is not one of {', '.join(_FITS)}",
+                       "fix": "fit: slide (a slide or screen), page (a document page) or column (a docs or notes column)"})
     spec["_kind"] = kind
-    main = {"flow": "nodes", "seq": "messages", "schema": "tables"}[kind]
+    main, eg = {"flow": ("nodes", "A[Start] --> B[Next]"), "seq": ("messages", "A->>B: hello"),
+                "schema": ("tables", "A ||--o{ B : has")}[kind]
     if not errors and not spec.get(main):
-        errors = [{"msg": f"this {lines[0][1].split()[0]} has no {'messages' if kind == 'seq' else main} yet",
-                   "fix": {"flow": "add a line like 'A[Start] --> B[Next]'", "seq": "add a line like 'A->>B: hello'",
-                           "schema": "add a line like 'A ||--o{ B : has'"}[kind]}]
+        errors = [{"msg": f"this {first.split()[0]} has no {main} yet", "fix": f"add a line such as {eg}"}]
     if errors:
         spec["_errors"] = errors
     if warnings:
         spec["_warnings"] = warnings
     return spec
+
+
+def _cut(line, kind):
+    """A line's statements. In a sequence, a ; that no statement follows is part of the message."""
+    parts = _statements(line, quotes=kind != "seq")
+    if kind != "seq" or len(parts) == 1:
+        return parts
+    out = [parts[0]]
+    for p in parts[1:]:
+        if _message(p) or re.match(r"(participant|actor|note|end|activate|deactivate|autonumber|loop|alt|else|opt|par|and)\b", p, re.I):
+            out.append(p)
+        else:
+            out[-1] += "; " + p
+    return out
 
 
 def _yaml():

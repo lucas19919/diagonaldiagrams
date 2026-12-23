@@ -607,7 +607,7 @@ def render(spec, theme=None, info=None, sheets=(), embed=False):
         if ln.get("label"):  # beside the part that shows, on its right
             (sx, sy), (ex, ey) = iso.flat(*head_at[0]), iso.flat(*head_at[1])
             label = paint.transformed(str(ln["label"]), es["label"])
-            w = paint._pill_w(label)
+            w = paint.pill_width(label)
             x0, y0 = max(sx, ex) + 6, (sy + ey) / 2 - 8
             texts.append(_on(paint.el("rect", owner=eid, role="edge.label.pill", x=round(x0, 1), y=round(y0, 1),
                                       width=w, height=16, rx=2, fill=es["paper"]), key))

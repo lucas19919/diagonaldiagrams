@@ -7,3 +7,7 @@ figure,against,clearer
 "In a column, our architecture",vs Mermaid CLI,88
 "In a column, translated architecture",vs Pele,0
 "In a column, translated architecture",vs Mermaid CLI,50
+"In a column, sequences",vs Pele,45
+"In a column, sequences",vs Mermaid CLI,90
+"In a column, database diagrams",vs Pele,15
+"In a column, database diagrams",vs Mermaid CLI,25

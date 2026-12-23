@@ -16,8 +16,8 @@ import struct
 import sys
 import zlib
 
-GENERIC = {"system-ui", "sans-serif", "serif", "monospace", "cursive", "fantasy", "ui-sans-serif", "ui-serif",
-           "ui-monospace", "ui-rounded", "-apple-system", "blinkmacsystemfont", "math", "emoji"}
+from .measure import GENERIC, families
+
 EXTENSIONS = (".ttf", ".otf", ".ttc", ".woff")
 
 
@@ -248,11 +248,6 @@ def index(dirs=None):
     return fonts
 
 
-def families(spec):
-    """A CSS font-family value as a list of names, quotes removed."""
-    return [p.strip().strip("'\"") for p in str(spec or "").split(",") if p.strip()]
-
-
 _LOADED = {}
 
 
@@ -288,3 +283,19 @@ def find(spec, weight=400, italic=False, files=None):
             except (OSError, FontError):
                 continue
     return None, want
+
+
+def faces(fonts):
+    """(the @font-face rules that put these font files inside a figure, families that forbid it)."""
+    import base64
+    rules, refused = [], []
+    for font in fonts:
+        if not font.embeddable():
+            refused.append(font.family)
+            continue
+        with open(font.path, "rb") as f:
+            data = base64.b64encode(f.read()).decode("ascii")
+        kind = {".otf": "font/otf", ".woff": "font/woff"}.get(font.path[-4:].lower(), "font/ttf")
+        rules.append(f"@font-face {{ font-family: '{font.family}'; font-weight: {font.weight}; "
+                     f"font-style: {'italic' if font.italic else 'normal'}; src: url(data:{kind};base64,{data}); }}")
+    return "\n".join(rules), refused

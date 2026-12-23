@@ -46,8 +46,7 @@ class Loading(unittest.TestCase):
                        {"brand/house.json": {"rules": {"node": {"stroke-width": 2}}},
                         "brand/policy.json": {"name": "policy", "rules": {"node": {"stroke": "ink"}}}})
         cfg = config.load(root)
-        self.assertEqual([s["name"] for s in cfg.all_sheets()], ["house.json", "policy"])
-        self.assertTrue(cfg.all_sheets()[-1]["policy"])
+        self.assertEqual([s["name"] for s in cfg.sheets + cfg.policies], ["house.json", "policy"])
 
     def test_mistakes_are_named(self):
         with self.assertRaises(SpecError) as cm:

@@ -127,15 +127,10 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 8,
   "layout": [
-   "row 1: Merge",
-   "row 2: Bake image",
-   "row 3: Canary 5%",
+   "rows 1-3: Merge / Bake image / Canary 5%",
    "row 4: SLO hold? (decision) | Roll back",
-   "row 5: Promote",
-   "row 6: Observe",
-   "row 7: Steady"
+   "rows 5-7: Promote / Observe / Steady"
   ],
   "ok": true
  }

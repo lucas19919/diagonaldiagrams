@@ -94,7 +94,8 @@ class Styler:
         name = theme.get("_name")
         base = name if name in THEME_NAMES else "editorial"
         plain = v1_theme(base)
-        overrides = {token_name(k): v for k, v in theme.items() if not k.startswith("_") and plain.get(k) != v}
+        overrides = {"categorical" if k == "series" else token_name(k): v for k, v in theme.items()
+                     if not k.startswith("_") and plain.get(k) != v}
         preset = _copied(sheet(kind))
         node_rule = preset.setdefault("rules", {}).setdefault("node", {})
         node_rule.setdefault("border-radius", CORNER_RX.get(corners, 6))  # --corners, as a rule
@@ -174,6 +175,10 @@ class Styler:
 
     def _font(self, text_style):
         """(the font file measuring this text, or None; a named family that wasn't found, or None)."""
+        from ..text.measure import GENERIC, families
+        names = families(text_style.get("font-family"))
+        if not names or names[0].lower() in GENERIC:
+            return None, None  # the default stack, so the font reader needn't load
         from ..text.fonts import FontError, find
         weight = str(text_style.get("font-weight") or "400")
         weight = 700 if weight == "bold" else int(weight) if weight.isdigit() else 400
@@ -246,21 +251,10 @@ class Styler:
         (fonts are not subset), so a big one costs file size: the audit's large-font warns."""
         if not (asked or self.cascade.computed(self.views["figure"]).get("font-embed")):
             return None, []
-        import base64
         from ..paint import el
-        faces, refused = [], []
-        for font in self.used_fonts():
-            if not font.embeddable():
-                refused.append(font.family)
-                continue
-            with open(font.path, "rb") as f:
-                data = base64.b64encode(f.read()).decode("ascii")
-            kind = {".otf": "font/otf", ".woff": "font/woff"}.get(font.path[-4:].lower(), "font/ttf")
-            faces.append(f"@font-face {{ font-family: '{font.family}'; font-weight: {font.weight}; "
-                         f"font-style: {'italic' if font.italic else 'normal'}; src: url(data:{kind};base64,{data}); }}")
-        if not faces:
-            return None, refused
-        return el("style", "\n".join(faces), role="figure.fonts"), refused
+        from ..text.fonts import faces
+        css_, refused = faces(self.used_fonts())
+        return (el("style", css_, role="figure.fonts") if css_ else None), refused
 
     def _encoded(self, v, c):
         """Computed values with any {field, scale} read against this element's data,

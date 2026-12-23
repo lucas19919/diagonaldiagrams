@@ -74,13 +74,8 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 5,
   "layout": [
-   "row 1: Request received",
-   "row 2: Load the customer account (1)",
-   "row 3: Score the fraud risk (2)",
-   "row 4: Check 1 passed? (decision)",
-   "row 5: Done"
+   "rows 1-5: Request received / Load the customer account (1) / Score the fraud risk (2) / Check 1 passed? (decision) / Done"
   ],
   "ok": true
  }

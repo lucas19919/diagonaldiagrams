@@ -1,58 +1,41 @@
-<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 760 518" width="760"><title>Cities</title>
-<desc>Locations</desc>
-<rect width="760" height="518" fill="#ffffff"/>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 760 532" width="760"><title>Cities</title>
+<desc>Cities</desc>
+<rect width="760" height="532" fill="#ffffff"/>
 <text x="36" y="26" font-size="18" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Cities</text>
-<rect x="48" y="42" width="676" height="420" fill="#d5e3ec" stroke="rgba(45,49,66,0.12)"/>
-<clipPath id="mapframe"><rect x="161.3" y="42.0" width="449.3" height="420.0"/></clipPath>
+<rect x="48.0" y="42.0" width="676.0" height="420.0" fill="#d5e3ec" stroke="rgba(45,49,66,0.12)"/>
+<clipPath id="mapframe"><rect x="48.0" y="42.0" width="676.0" height="420.0"/></clipPath>
 <g clip-path="url(#mapframe)">
-<polygon points="501.7,438.0 498.4,454.7 476.1,444.3 477.7,439.1 501.7,438.0" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
-<polygon points="449.6,405.8 454.6,413.5 453.7,427.5 449.6,427.5 446.3,430.7 443.0,427.5 441.4,408.0 445.5,409.1 449.6,405.8" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
-<polygon points="452.9,394.8 449.6,403.6 446.3,401.4 443.8,393.6 451.3,385.8 452.9,394.8" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
-<polygon points="317.4,271.3 302.6,279.3 291.0,278.0 297.6,263.1 293.5,249.3 310.8,232.2 318.3,230.7 326.5,239.4 322.4,249.3 324.0,259.0 317.4,271.3" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
-<polygon points="478.5,224.9 473.6,236.5 464.5,227.8 463.7,222.0 476.1,217.6 478.5,224.9" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
-<polygon points="348.8,179.3 339.7,194.9 357.1,193.4 355.4,205.6 348.0,219.0 356.3,220.5 364.5,239.4 370.3,240.8 377.7,263.1 387.7,265.9 386.8,274.0 382.7,278.0 385.2,284.6 378.6,291.2 353.0,295.1 348.8,292.5 343.9,299.0 336.4,297.7 330.6,301.6 325.7,299.0 338.1,286.0 345.5,283.3 332.3,280.7 329.8,275.3 338.9,271.3 333.9,264.5 335.6,254.8 348.0,256.2 349.6,247.9 343.9,239.4 333.9,236.5 331.5,232.2 334.8,226.4 332.3,222.0 327.3,229.3 327.3,214.6 323.2,207.1 325.7,191.8 332.3,179.3 348.8,179.3" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
-<polygon points="253.2,42.0 252.2,51.0 261.2,64.9 250.5,78.5 219.1,95.4 185.2,86.1 193.5,78.5 175.3,68.8 190.2,64.9 190.2,59.0 172.8,55.0 177.4,42.0 193.8,42.0 203.4,53.0 214.6,42.0 217.8,42.0 226.5,47.0 233.0,42.0" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
-<polygon points="610.7,42.0 610.7,462.0 372.2,462.0 372.8,461.9 386.0,454.7 413.3,451.6 417.4,453.7 425.7,449.5 443.0,451.6 452.1,446.4 457.9,448.5 457.9,453.7 464.5,449.5 465.3,451.6 461.2,456.7 461.2,461.9 461.4,462.0 610.7,462.0 610.7,453.7 601.6,453.7 596.7,443.3 590.9,438.0 595.0,429.6 590.1,424.3 599.2,414.6 610.7,413.5 610.7,371.6 609.9,377.8 604.9,382.4 602.5,390.3 605.8,401.4 610.7,403.6 610.7,407.0 601.6,408.0 591.7,416.7 589.2,410.2 579.3,409.1 569.4,411.3 575.2,417.8 571.1,418.9 566.1,418.9 562.0,413.5 560.3,415.6 562.0,422.1 566.9,427.5 563.6,429.6 571.9,438.0 571.9,443.3 564.5,441.2 566.9,446.4 562.0,447.5 565.3,456.7 559.5,456.7 552.9,452.6 547.9,437.0 538.8,420.0 533.9,415.6 534.7,400.3 529.8,393.6 505.8,380.1 499.2,372.1 500.8,370.9 496.7,366.3 496.7,361.6 491.8,360.5 489.3,365.1 486.8,361.6 486.8,356.9 488.5,355.8 481.8,354.6 475.2,358.1 475.2,367.5 477.7,373.2 485.1,379.0 489.3,388.0 498.4,397.0 505.0,397.0 507.5,400.3 505.0,402.5 518.2,409.1 526.5,416.7 524.8,421.0 519.8,415.6 513.2,414.6 509.1,421.0 515.7,425.3 514.9,430.7 510.8,431.7 506.6,440.1 503.3,441.2 506.6,429.6 500.8,418.9 486.0,405.8 480.2,404.7 473.6,400.3 460.4,386.9 457.9,375.5 447.1,369.8 427.3,384.6 411.6,381.2 399.2,384.6 398.4,398.1 391.0,405.8 380.2,408.0 371.1,426.4 374.4,432.8 369.5,437.0 367.8,444.3 362.0,446.4 356.3,453.7 337.3,453.7 329.0,461.9 324.9,460.8 319.9,451.6 311.6,449.5 308.3,452.6 300.1,451.6 300.9,437.0 296.8,435.9 295.1,432.8 295.9,425.3 299.2,421.0 300.9,410.2 299.2,390.3 295.9,385.8 307.5,377.8 338.1,381.2 357.9,381.2 362.0,374.4 363.7,351.0 348.8,331.7 336.4,326.8 335.6,318.1 346.3,315.6 360.4,319.3 357.9,304.2 365.3,310.5 384.3,300.3 386.8,289.9 405.0,280.7 412.4,260.4 424.0,254.8 430.6,254.8 432.3,252.1 438.9,252.1 440.5,254.8 446.3,247.9 440.5,226.4 440.5,211.6 443.8,202.6 451.3,201.0 461.2,193.4 460.4,201.0 458.7,205.6 459.5,210.1 463.7,211.6 453.7,226.4 455.4,239.4 464.5,242.2 463.7,247.9 476.9,240.8 490.1,250.7 519.0,235.1 527.3,237.9 528.1,242.2 536.4,242.2 538.0,235.1 549.6,230.7 547.9,207.1 552.1,198.0 559.5,191.8 566.1,204.1 572.7,204.1 575.2,182.4 572.7,184.0 566.9,179.3 566.1,169.7 587.6,163.2 604.9,164.8 610.7,159.7 610.7,153.2 605.8,148.3 562.8,159.9 557.9,150.0 549.6,144.9 551.2,127.8 547.9,111.8 551.2,101.0 558.7,89.8 583.5,64.9 582.6,57.0 571.1,47.0 557.0,53.0 548.8,66.9 550.4,78.5 520.7,110.0 514.9,134.7 528.9,154.9 521.5,172.9 512.4,177.7 509.1,204.1 505.0,217.6 495.1,216.1 490.1,227.8 480.2,227.8 477.7,214.6 464.5,174.5 459.5,164.8 443.0,184.0 431.4,187.1 420.7,179.3 414.9,122.5 422.4,111.8 444.7,95.4 460.4,76.6 479.1,42.0" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
-<line x1="208.4" y1="42.0" x2="208.4" y2="462.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
-<line x1="291.0" y1="42.0" x2="291.0" y2="462.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
-<line x1="373.6" y1="42.0" x2="373.6" y2="462.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
-<line x1="456.2" y1="42.0" x2="456.2" y2="462.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
-<line x1="538.8" y1="42.0" x2="538.8" y2="462.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
-<line x1="161.3" y1="418.9" x2="610.7" y2="418.9" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
-<line x1="161.3" y1="301.6" x2="610.7" y2="301.6" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
-<line x1="161.3" y1="156.6" x2="610.7" y2="156.6" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
+<path d="M501.7,438.0 L498.4,454.7 L476.1,444.3 L477.7,439.1 L501.7,438.0 Z M449.6,405.8 L454.6,413.5 L453.7,427.5 L449.6,427.5 L446.3,430.7 L443.0,427.5 L441.4,408.0 L445.5,409.1 L449.6,405.8 Z M452.9,394.8 L449.6,403.6 L446.3,401.4 L443.8,393.6 L451.3,385.8 L452.9,394.8 Z M317.4,271.3 L302.6,279.3 L291.0,278.0 L297.6,263.1 L293.5,249.3 L310.8,232.2 L318.3,230.7 L326.5,239.4 L322.4,249.3 L324.0,259.0 L317.4,271.3 Z M478.5,224.9 L473.6,236.5 L464.5,227.8 L463.7,222.0 L476.1,217.6 L478.5,224.9 Z M348.8,179.3 L339.7,194.9 L357.1,193.4 L355.4,205.6 L348.0,219.0 L356.3,220.5 L364.5,239.4 L370.3,240.8 L377.7,263.1 L387.7,265.9 L386.8,274.0 L382.7,278.0 L385.2,284.6 L378.6,291.2 L353.0,295.1 L348.8,292.5 L343.9,299.0 L336.4,297.7 L330.6,301.6 L325.7,299.0 L338.1,286.0 L345.5,283.3 L332.3,280.7 L329.8,275.3 L338.9,271.3 L333.9,264.5 L335.6,254.8 L348.0,256.2 L349.6,247.9 L343.9,239.4 L333.9,236.5 L331.5,232.2 L334.8,226.4 L332.3,222.0 L327.3,229.3 L327.3,214.6 L323.2,207.1 L325.7,191.8 L332.3,179.3 L348.8,179.3 Z M253.2,42.0 L252.2,51.0 L261.2,64.9 L250.5,78.5 L219.1,95.4 L185.2,86.1 L193.5,78.5 L175.3,68.8 L190.2,64.9 L190.2,59.0 L172.8,55.0 L177.4,42.0 L193.8,42.0 L203.4,53.0 L214.6,42.0 L217.8,42.0 L226.5,47.0 L233.0,42.0 Z M724.0,42.0 L724.0,462.0 L372.2,462.0 L372.8,461.9 L386.0,454.7 L413.3,451.6 L417.4,453.7 L425.7,449.5 L443.0,451.6 L452.1,446.4 L457.9,448.5 L457.9,453.7 L464.5,449.5 L465.3,451.6 L461.2,456.7 L461.2,461.9 L461.4,462.0 L671.4,462.0 L669.4,457.8 L672.7,453.7 L660.3,452.6 L654.5,458.8 L642.1,459.8 L635.5,454.7 L626.4,453.7 L624.8,457.8 L619.0,459.8 L610.7,453.7 L601.6,453.7 L596.7,443.3 L590.9,438.0 L595.0,429.6 L590.1,424.3 L599.2,414.6 L611.6,413.5 L614.9,405.8 L630.6,406.9 L640.5,400.3 L650.4,397.0 L664.4,397.0 L690.0,409.1 L707.4,408.0 L717.3,402.5 L718.1,397.0 L716.5,390.3 L676.8,360.5 L682.6,358.1 L689.2,348.6 L685.1,343.8 L696.7,339.0 L696.7,335.4 L669.4,343.8 L662.8,347.4 L662.8,354.6 L666.9,358.1 L675.2,356.9 L673.5,361.6 L664.4,364.0 L653.7,369.8 L648.7,367.5 L650.4,362.8 L642.1,359.3 L651.2,352.2 L648.7,349.8 L635.5,347.4 L635.5,342.6 L627.3,343.8 L618.2,359.3 L618.2,362.8 L611.6,364.0 L609.9,377.8 L604.9,382.4 L602.5,390.3 L605.8,401.4 L613.2,404.7 L611.6,406.9 L601.6,408.0 L591.7,416.7 L589.2,410.2 L579.3,409.1 L569.4,411.3 L575.2,417.8 L571.1,418.9 L566.1,418.9 L562.0,413.5 L560.3,415.6 L562.0,422.1 L566.9,427.5 L563.6,429.6 L571.9,438.0 L571.9,443.3 L564.5,441.2 L566.9,446.4 L562.0,447.5 L565.3,456.7 L559.5,456.7 L552.9,452.6 L547.9,437.0 L538.8,420.0 L533.9,415.6 L534.7,400.3 L529.8,393.6 L505.8,380.1 L499.2,372.1 L500.8,370.9 L496.7,366.3 L496.7,361.6 L491.8,360.5 L489.3,365.1 L486.8,361.6 L486.8,356.9 L488.5,355.8 L481.8,354.6 L475.2,358.1 L475.2,367.5 L477.7,373.2 L485.1,379.0 L489.3,388.0 L498.4,397.0 L505.0,397.0 L507.5,400.3 L505.0,402.5 L518.2,409.1 L526.5,416.7 L524.8,421.0 L519.8,415.6 L513.2,414.6 L509.1,421.0 L515.7,425.3 L514.9,430.7 L510.8,431.7 L506.6,440.1 L503.3,441.2 L506.6,429.6 L500.8,418.9 L486.0,405.8 L480.2,404.7 L473.6,400.3 L460.4,386.9 L457.9,375.5 L447.1,369.8 L427.3,384.6 L411.6,381.2 L399.2,384.6 L398.4,398.1 L391.0,405.8 L380.2,408.0 L371.1,426.4 L374.4,432.8 L369.5,437.0 L367.8,444.3 L362.0,446.4 L356.3,453.7 L337.3,453.7 L329.0,461.9 L324.9,460.8 L319.9,451.6 L311.6,449.5 L308.3,452.6 L300.1,451.6 L300.9,437.0 L296.8,435.9 L295.1,432.8 L295.9,425.3 L299.2,421.0 L300.9,410.2 L299.2,390.3 L295.9,385.8 L307.5,377.8 L338.1,381.2 L357.9,381.2 L362.0,374.4 L363.7,351.0 L348.8,331.7 L336.4,326.8 L335.6,318.1 L346.3,315.6 L360.4,319.3 L357.9,304.2 L365.3,310.5 L384.3,300.3 L386.8,289.9 L405.0,280.7 L412.4,260.4 L424.0,254.8 L430.6,254.8 L432.3,252.1 L438.9,252.1 L440.5,254.8 L446.3,247.9 L440.5,226.4 L440.5,211.6 L443.8,202.6 L451.3,201.0 L461.2,193.4 L460.4,201.0 L458.7,205.6 L459.5,210.1 L463.7,211.6 L453.7,226.4 L455.4,239.4 L464.5,242.2 L463.7,247.9 L476.9,240.8 L490.1,250.7 L519.0,235.1 L527.3,237.9 L528.1,242.2 L536.4,242.2 L538.0,235.1 L549.6,230.7 L547.9,207.1 L552.1,198.0 L559.5,191.8 L566.1,204.1 L572.7,204.1 L575.2,182.4 L572.7,184.0 L566.9,179.3 L566.1,169.7 L587.6,163.2 L604.9,164.8 L614.0,156.6 L605.8,148.3 L562.8,159.9 L557.9,150.0 L549.6,144.9 L551.2,127.8 L547.9,111.8 L551.2,101.0 L558.7,89.8 L583.5,64.9 L582.6,57.0 L571.1,47.0 L557.0,53.0 L548.8,66.9 L550.4,78.5 L520.7,110.0 L514.9,134.7 L528.9,154.9 L521.5,172.9 L512.4,177.7 L509.1,204.1 L505.0,217.6 L495.1,216.1 L490.1,227.8 L480.2,227.8 L477.7,214.6 L464.5,174.5 L459.5,164.8 L443.0,184.0 L431.4,187.1 L420.7,179.3 L414.9,122.5 L422.4,111.8 L444.7,95.4 L460.4,76.6 L479.1,42.0 L701.6,42.0 L690.9,47.0 L679.6,42.0 L654.6,42.0 L661.1,49.0 L662.0,78.5 L679.3,89.8 L680.1,80.4 L675.2,70.8 L681.0,64.9 L700.8,76.6 L707.4,70.8 L702.4,57.0 L716.6,42.0 Z M79.2,42.0 L72.9,47.0 L48.0,55.9 L48.0,42.0 Z" fill="#f4f0e8" stroke="#8d97a8" stroke-width="0.7" stroke-linejoin="round"/>
+<line x1="125.7" y1="462.0" x2="125.7" y2="42.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
+<line x1="249.7" y1="462.0" x2="249.7" y2="42.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
+<line x1="373.6" y1="462.0" x2="373.6" y2="42.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
+<line x1="497.5" y1="462.0" x2="497.5" y2="42.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
+<line x1="621.5" y1="462.0" x2="621.5" y2="42.0" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
+<line x1="48.0" y1="362.8" x2="724.0" y2="362.8" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
+<line x1="48.0" y1="156.6" x2="724.0" y2="156.6" stroke="#8d97a8" stroke-opacity="0.55" stroke-width="0.7"/>
+<circle cx="372.5" cy="281.9" r="15.0" fill="#2e5aa8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"><title>London: 8.9</title></circle>
+<circle cx="569.7" cy="440.4" r="9.0" fill="#2e5aa8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"><title>Athens: 3.2</title></circle>
+<circle cx="476.9" cy="398.1" r="8.4" fill="#2e5aa8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"><title>Rome: 2.8</title></circle>
+<circle cx="393.0" cy="316.1" r="7.5" fill="#2e5aa8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"><title>Paris: 2.2</title></circle>
+<circle cx="469.3" cy="325.1" r="6.2" fill="#2e5aa8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"><title>Munich: 1.5</title></circle>
+<circle cx="579.7" cy="153.8" r="4.1" fill="#2e5aa8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"><title>Helsinki: 0.66</title></circle>
+<circle cx="298.1" cy="432.6" r="3.7" fill="#2e5aa8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"><title>Lisbon: 0.55</title></circle>
+<circle cx="192.3" cy="83.3" r="1.9" fill="#2e5aa8" fill-opacity="0.85" stroke="#ffffff" stroke-width="1"><title>Reykjavik: 0.14</title></circle>
 </g>
-<text x="208.4" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">-20°</text>
-<text x="291.0" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">-10°</text>
+<text x="125.7" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">30°W</text>
+<text x="249.7" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">15°W</text>
 <text x="373.6" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">0°</text>
-<text x="456.2" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">10°</text>
-<text x="538.8" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">20°</text>
-<text x="155.3" y="421.9" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">40°</text>
-<text x="155.3" y="304.6" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">50°</text>
-<text x="155.3" y="159.6" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">60°</text>
-<circle cx="192.3" cy="83.3" r="4.0" fill="#2e5aa8" fill-opacity="0.9" stroke="#ffffff" stroke-width="1"/>
-<text x="200.3" y="79.3" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Reykjavik</text>
-<circle cx="298.1" cy="432.6" r="4.5" fill="#2e5aa8" fill-opacity="0.9" stroke="#ffffff" stroke-width="1"/>
-<text x="306.6" y="428.1" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Lisbon</text>
-<circle cx="372.5" cy="281.9" r="14.0" fill="#eb6c36" fill-opacity="0.9" stroke="#ffffff" stroke-width="1"/>
-<text x="390.5" y="267.9" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">London</text>
-<circle cx="393.0" cy="316.1" r="6.4" fill="#2e5aa8" fill-opacity="0.9" stroke="#ffffff" stroke-width="1"/>
-<text x="403.4" y="309.7" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Paris</text>
-<circle cx="469.3" cy="325.1" r="5.6" fill="#2e5aa8" fill-opacity="0.9" stroke="#ffffff" stroke-width="1"/>
-<text x="478.8" y="319.5" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Munich</text>
-<circle cx="476.9" cy="398.1" r="7.0" fill="#2e5aa8" fill-opacity="0.9" stroke="#ffffff" stroke-width="1"/>
-<text x="487.9" y="391.1" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Rome</text>
-<circle cx="569.7" cy="440.4" r="7.5" fill="#2e5aa8" fill-opacity="0.9" stroke="#ffffff" stroke-width="1"/>
-<text x="581.2" y="432.9" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Athens</text>
-<circle cx="579.7" cy="153.8" r="4.6" fill="#2e5aa8" fill-opacity="0.9" stroke="#ffffff" stroke-width="1"/>
-<text x="588.3" y="149.2" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Helsinki</text>
-<rect x="169.3" y="426.0" width="71.1" height="26" fill="#d5e3ec" fill-opacity="0.92"/>
-<line x1="173.3" y1="444.0" x2="232.4" y2="444.0" stroke="#2d3142" stroke-width="2"/>
-<line x1="173.3" y1="440.0" x2="173.3" y2="448.0" stroke="#2d3142" stroke-width="1.2"/>
-<line x1="232.4" y1="440.0" x2="232.4" y2="448.0" stroke="#2d3142" stroke-width="1.2"/>
-<text x="173.3" y="436.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">500 km</text>
-<line x1="592.7" y1="80.0" x2="592.7" y2="54.0" stroke="#2d3142" stroke-width="1.2"/>
-<polygon points="592.7,48.0 588.7,58.0 596.7,58.0" fill="#2d3142"/>
-<text x="600.7" y="56.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">N</text>
-<text x="36" y="504" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82">n = 8 · Web Mercator</text>
+<text x="497.5" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">15°E</text>
+<text x="621.5" y="476.0" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="middle">30°E</text>
+<text x="42.0" y="365.8" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">45°N</text>
+<text x="42.0" y="159.6" font-size="9" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">60°N</text>
+<text x="391.5" y="285.9" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">London</text>
+<text x="582.7" y="444.4" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Athens</text>
+<text x="489.3" y="402.1" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Rome</text>
+<text x="404.5" y="320.1" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Paris</text>
+<text x="479.4" y="329.1" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Munich</text>
+<text x="587.7" y="157.8" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Helsinki</text>
+<text x="305.8" y="436.6" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Lisbon</text>
+<text x="198.2" y="87.3" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Reykjavik</text>
+<text x="36" y="518" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82">n = 8 · largest dot: 8.9 · Web Mercator</text>
 </svg>

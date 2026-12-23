@@ -166,8 +166,9 @@ def text_items(el, st, m, z):
             y0, y1 = y, y + fs
         else:
             y0, y1 = y - fs * 0.72, y + fs * 0.2
+        turned = [apply(m, q) for q in ((x0, y0), (x0 + w, y0), (x0 + w, y1), (x0, y1))] if m[0] and m[1] and w else None
         z[0] += 1
-        out.append(Item("text", z=z[0], box=xbox(m, x0, y0, x0 + w, y1), text=s, size=fs, newline="\n" in s,
+        out.append(Item("text", z=z[0], box=xbox(m, x0, y0, x0 + w, y1), turned=turned, text=s, size=fs, newline="\n" in s,
                         color=st.get("fill") or "#000000", bold=bold, color_from=el.get("data-color-from"),
                         size_from=el.get("data-size-from"), font_fallback=el.get("data-font-fallback"),
                         shaping=el.get("data-shaping"), on=el.get("data-face")))
@@ -201,7 +202,7 @@ def _inline():
 
 def svg_import(root, width, height):
     """The display list of a parsed SVG (an ElementTree root) with a width x height canvas."""
-    dl = DisplayList(width, height, legibility=root.get("data-legibility"))
+    dl = DisplayList(width, height, legibility=root.get("data-legibility"), kind=root.get("aria-roledescription"))
     css = stylesheet(root)
     seen, centers, z = set(), [], [0]
 
@@ -240,7 +241,8 @@ def svg_import(root, width, height):
                 dl.add(item)
             return
         marked = ((st.get("marker") or "none").strip() != "none" or (st.get("marker-start") or "none").strip() != "none"
-                  or (st.get("marker-end") or "none").strip() != "none" or el.get("data-link") is not None)
+                  or (st.get("marker-end") or "none").strip() != "none" or el.get("data-link") is not None
+                  or el.get("data-from") is not None)  # a line without a head that says what it joins
         if tag in ("path", "line", "polyline") and marked:
             if tag == "path":
                 raw = path_pts(el.get("d"))
@@ -294,7 +296,7 @@ def svg_import(root, width, height):
                 b = xbox(m, min(v[0::2]), min(v[1::2]), max(v[0::2]), max(v[1::2]))
                 cx, cy, qw, qh = (b[0] + b[2]) / 2, (b[1] + b[3]) / 2, (b[2] - b[0]) / 4, (b[3] - b[1]) / 4
                 box = (cx - qw, cy - qh, cx + qw, cy + qh)
-                item = Item("shape", box=box, tag=tag)
+                item = Item("shape", box=box, tag=tag, node=el.get("data-node"))
                 if (el.get("fill") or "") != "none" and (cx, cy) not in centers:
                     centers.append((cx, cy))
                     item.diamond = (cx, cy, 2 * qw, 2 * qh)

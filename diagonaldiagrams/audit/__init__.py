@@ -2,23 +2,17 @@
 
 svg_import turns any SVG into a display list; checks.CHECKS run over it in order.
 """
-import json, os
+import os
 
 from ..geom import affine as _affine, xbox as _xbox  # noqa: F401  (old names, kept for graph.<name>)
 from .checks import CHECKS, WARNINGS, run_checks  # noqa: F401
 from .svg_import import svg_import
 
 
-def _svg_geometry(root, W, H, stats=None):
+def _svg_geometry(root, W, H):
     """Collisions an agent cannot see in its own output: label on label, label off the
     canvas, label wider than its box, box on box. Returns error dicts with a fix."""
-    return run_checks(svg_import(root, W, H), stats)
-
-
-def do_audit(args):
-    rep = _audit_file(args.target)
-    print(json.dumps(rep, indent=2))
-    return 0 if rep["ok"] else 1
+    return run_checks(svg_import(root, W, H))
 
 
 def _audit_file(p):
@@ -26,7 +20,8 @@ def _audit_file(p):
     import re, xml.etree.ElementTree as ET
     if not os.path.isfile(p):
         return {"ok": False, "errors": [{"msg": f"no file {p}", "fix": "render first; audit takes the .svg or .html it wrote"}], "warnings": []}
-    raw = open(p, encoding="utf-8", errors="replace").read()
+    with open(p, encoding="utf-8", errors="replace") as f:
+        raw = f.read()
     # the outermost <svg> first (D2 nests one svg in another), then the first whole one (an HTML page)
     a, b = raw.find("<svg"), raw.rfind("</svg>")
 
@@ -73,9 +68,6 @@ def _report(root, svg, raw):
         errors.append({"msg": "unquoted font-family attribute", "fix": 'wrap families: font-family="\'Inter\',sans-serif"'})
     if sum(1 for t in texts if t.get("font-size") == "24") > 1:
         warnings.append({"msg": "2+ hero titles inside one figure", "fix": "title once (page XOR figure)"})
-    neg = [t.text for t in texts if (t.text or "").strip().startswith("-") and re.fullmatch(r"-\d[\d.,k]*", (t.text or "").strip())]
-    if neg:
-        warnings.append({"msg": f"negative ticks {neg}", "fix": "verify intended; ratio data floors at 0"})
     circles = len(_tagged("circle"))
     if circles > 400:
         warnings.append({"msg": f"{circles} points over render budget", "fix": "aggregate/facet"})

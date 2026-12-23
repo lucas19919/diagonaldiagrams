@@ -1,14 +1,28 @@
 {
- "title": "Overlap",
+ "title": "Venn",
  "sets": [
   {
-   "name": "A",
-   "size": 20
+   "name": "Fast",
+   "items": [
+    "Go",
+    "Rust",
+    "C++"
+   ]
   },
   {
-   "name": "B",
-   "size": 16
+   "name": "Easy",
+   "items": [
+    "Go",
+    "Python"
+   ]
+  },
+  {
+   "name": "Data",
+   "items": [
+    "Python",
+    "R",
+    "Go"
+   ]
   }
- ],
- "overlap": 6
+ ]
 }

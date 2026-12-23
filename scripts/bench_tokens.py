@@ -14,7 +14,7 @@ not counted for either method.
     py -3 scripts/bench_tokens.py TRANSCRIPT_DIR [--match Bench] [--csv OUT.csv] [--summary OUT.csv]
 
 --summary reads run names of the form "Bench TOOL STEPS rN" (bench/tokens/README.md) and writes the
-mean per tool and size, with the lowest and highest run, in docs/data/bench_tools.csv's columns. It
+mean per tool and size, with the lowest and highest run, in docs/data/bench_tools_0.8.csv's columns. It
 also prints each tool's totals over all its runs.
 """
 import argparse
@@ -90,7 +90,7 @@ def main():
     ap.add_argument("dir")
     ap.add_argument("--match", default="Bench")
     ap.add_argument("--csv")
-    ap.add_argument("--summary", help="write per tool and size means here (docs/data/bench_tools.csv's columns)")
+    ap.add_argument("--summary", help="write per tool and size means here (docs/data/bench_tools_0.8.csv's columns)")
     a = ap.parse_args()
     rows = []
     for meta in sorted(glob.glob(os.path.join(a.dir, "*.meta.json"))):

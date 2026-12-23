@@ -1,0 +1,110 @@
+{
+ "argv": [
+  "mermaid",
+  "examples/order_states.mmd",
+  "--theme",
+  "sand"
+ ],
+ "exit": 0,
+ "html_sha256": "a5605f0b91e06dc7fdffe89427d4bbdf1520c9131ff01b437dd72cccfe1c6a59",
+ "receipt": {
+  "auto": false,
+  "cmd": "flow",
+  "corners": "editorial",
+  "receipt": 2,
+  "scene": {
+   "_kind": "flow",
+   "budget": false,
+   "edges": [
+    {
+     "from": "start",
+     "to": "Placed"
+    },
+    {
+     "from": "Placed",
+     "label": "payment sent",
+     "to": "Checking"
+    },
+    {
+     "from": "Checking",
+     "to": "Paid"
+    },
+    {
+     "from": "Paid",
+     "label": "yes",
+     "to": "Packing"
+    },
+    {
+     "from": "Paid",
+     "label": "no",
+     "to": "Placed"
+    },
+    {
+     "from": "Packing",
+     "to": "InTransit"
+    },
+    {
+     "from": "InTransit",
+     "to": "end"
+    }
+   ],
+   "groups": [
+    {
+     "id": "Shipping",
+     "members": [
+      "Packing",
+      "InTransit"
+     ]
+    }
+   ],
+   "layout": {
+    "ranks": "explicit-then-index",
+    "type": "layered"
+   },
+   "nodes": [
+    {
+     "id": "start",
+     "name": "Start",
+     "shape": "oval"
+    },
+    {
+     "id": "Placed"
+    },
+    {
+     "id": "Checking"
+    },
+    {
+     "id": "Paid",
+     "name": "?",
+     "shape": "diamond"
+    },
+    {
+     "group": "Shipping",
+     "id": "Packing"
+    },
+    {
+     "group": "Shipping",
+     "id": "InTransit",
+     "name": "In transit"
+    },
+    {
+     "id": "end",
+     "name": "End",
+     "shape": "oval"
+    }
+   ],
+   "preset": "flow",
+   "title": "",
+   "version": 2
+  },
+  "spec": "order_states.mmd",
+  "theme": "sand"
+ },
+ "verdict": {
+  "layout": [
+   "rows 1-7: Start / Placed / Checking / ? (decision) / Packing / In transit / End",
+   "frame Shipping: Packing, In transit"
+  ],
+  "ok": true
+ }
+}

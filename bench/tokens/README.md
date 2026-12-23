@@ -1,7 +1,7 @@
 # Token benchmark
 
 How many tokens, calls and screenshots an agent spends to draw the same flowchart with each tool.
-The README's "Measured" section reports the latest run.
+[`../README.md`](../README.md#tokens) reports the latest run; [`runs-0.8.0.csv`](runs-0.8.0.csv) has every run in it.
 
 ## Setup
 
@@ -39,5 +39,4 @@ py -3 scripts/bench_tokens.py ~/.claude/projects/PROJECT/SESSION/subagents --csv
 ```
 
 The prompts are the golden corpus's generated flows (`tests/golden/inputs/flows/`) told as prose, the same
-flows `scripts/bench_speed.py` times. The 0.5.0 benchmark used a different prose prompt that was not kept,
-so its numbers and these are not directly comparable.
+flows `scripts/bench_speed.py` times.

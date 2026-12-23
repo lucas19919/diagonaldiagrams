@@ -162,6 +162,29 @@ def clip_convex(p, q, poly):
     return (t0, t1) if t0 < t1 else None
 
 
+def corners(b):
+    """A box's four corners in turn."""
+    return [(b[0], b[1]), (b[2], b[1]), (b[2], b[3]), (b[0], b[3])]
+
+
+def depth_in_convex(p, q):
+    """How far two convex polygons run into each other: the shortest push that parts them, 0 when they
+    don't meet."""
+    least = None
+    for poly in (p, q):
+        for a, b in zip(poly, poly[1:] + poly[:1]):
+            nx, ny = a[1] - b[1], b[0] - a[0]
+            n = math.hypot(nx, ny)
+            if not n:
+                continue
+            ps, qs = ([(x * nx + y * ny) / n for x, y in v] for v in (p, q))
+            d = min(max(ps), max(qs)) - max(min(ps), min(qs))
+            if d <= 0:
+                return 0.0
+            least = d if least is None else min(least, d)
+    return least or 0.0
+
+
 def length_in_convex(p, q, poly):
     """How much of segment p-q lies inside a convex polygon."""
     cut = clip_convex(p, q, poly)
@@ -184,20 +207,30 @@ def in_convex(pt, poly, tol=0.0):
     return True
 
 
-def crosses(p, q, b):
-    """Does segment p-q run more than 2 px inside box b?"""
-    return length_inside(p, q, b) > 2
+def tidy(pts):
+    """A path without its repeated points and the middle of three in a line."""
+    out = []
+    for p in pts:
+        if out and abs(p[0] - out[-1][0]) < 0.01 and abs(p[1] - out[-1][1]) < 0.01:
+            continue
+        out.append(p)
+    k = 1
+    while k < len(out) - 1:
+        (x0, y0), (x1, y1), (x2, y2) = out[k - 1], out[k], out[k + 1]
+        if (abs(x0 - x1) < 0.01 and abs(x1 - x2) < 0.01) or (abs(y0 - y1) < 0.01 and abs(y1 - y2) < 0.01):
+            del out[k]
+        else:
+            k += 1
+    return out
 
 
-def path_crosses(segs, b):
-    """Does a path (its segments) run more than 2 px inside box b in all? A curve is many short
-    segments, so the length inside is summed rather than asked of each one."""
-    total = 0.0
-    for p, q in segs:
-        total += length_inside(p, q, b)
-        if total > 2:
-            return True
-    return False
+def slots(n, lo, hi, most=22.0):
+    """n positions inside [lo, hi], centered, at most `most` apart."""
+    if n <= 1:
+        return [(lo + hi) / 2.0]
+    gap = min(most, (hi - lo) / (n - 1))
+    start = (lo + hi) / 2.0 - gap * (n - 1) / 2.0
+    return [start + i * gap for i in range(n)]
 
 
 def near_pairs(xs, ys=None, width=0.0, height=0.0, cell=64.0):

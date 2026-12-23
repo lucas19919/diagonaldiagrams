@@ -12,9 +12,16 @@ bytes. Text with markup (text.markup) wraps word by word, each word measured in 
 from .._text import _text_w, _wrap_px
 from . import markup
 
+GENERIC = {"system-ui", "sans-serif", "serif", "monospace", "cursive", "fantasy", "ui-sans-serif", "ui-serif",
+           "ui-monospace", "ui-rounded", "-apple-system", "blinkmacsystemfont", "math", "emoji"}
 MIN_SIZE = 9.0
 NO_LIMIT = 10 ** 6
 _WRAPPED = {}  # wrap's answers: every draft of a figure wraps the same names the same way
+
+
+def families(spec):
+    """A CSS font-family value as a list of names, quotes removed."""
+    return [p.strip().strip("'\"") for p in str(spec or "").split(",") if p.strip()]
 
 
 def width(text, size, bold=False, kind="", font=None):

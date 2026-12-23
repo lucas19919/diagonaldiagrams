@@ -19,6 +19,7 @@ classifiers = [
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Operating System :: OS Independent",
     "Topic :: Scientific/Engineering :: Visualization",
     "Topic :: Software Development :: Libraries :: Python Modules",
@@ -36,14 +37,12 @@ Documentation = "https://lucas19919.github.io/diagonaldiagrams/"
 Repository = "https://github.com/lucas19919/diagonaldiagrams"
 Issues = "https://github.com/lucas19919/diagonaldiagrams/issues"
 
-[tool.setuptools]
-packages = ["diagonaldiagrams", "diagonaldiagrams.audit", "diagonaldiagrams.charts", "diagonaldiagrams.inputs",
-            "diagonaldiagrams.layout", "diagonaldiagrams.route", "diagonaldiagrams.scene", "diagonaldiagrams.style",
-            "diagonaldiagrams.text"]
+[tool.setuptools.packages.find]
+include = ["diagonaldiagrams*"]
+exclude = ["*.__pycache__*"]
 
 [tool.setuptools.package-data]
-"diagonaldiagrams" = ["web/*.js"]
-"diagonaldiagrams.style" = ["themes/*.json", "presets/*.json"]
+"*" = ["*.js", "*.json"]
 
 [tool.setuptools.dynamic]
 version = { attr = "diagonaldiagrams.__version__" }

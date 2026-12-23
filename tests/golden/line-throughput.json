@@ -10,13 +10,11 @@
   "service"
  ],
  "exit": 0,
- "html_sha256": "a8d997e525680410cc16d7263faa86468f586009b8efae28df05b85f12fb62c4",
+ "html_sha256": "613827b8796a4221f0f584df5aa558a6927e783cecb19e2bb754c0ea57974933",
  "receipt": {
-  "caption": "Trend over time or continuous variable.",
   "cmd": "line",
   "corners": "editorial",
   "csv": "line_throughput.csv",
-  "figure": "Fig. 1",
   "grid": true,
   "group": "service",
   "highlights": [],
@@ -25,7 +23,7 @@
   "source": "",
   "subtitle": "",
   "theme": "editorial",
-  "title": "Line Trend",
+  "title": "",
   "x": "timestamp",
   "xlabel": null,
   "xunit": "",

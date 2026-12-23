@@ -129,19 +129,8 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 11,
   "layout": [
-   "row 1: Request received",
-   "row 2: Load the customer account (1)",
-   "row 3: Score the fraud risk (2)",
-   "row 4: Check 1 passed? (decision)",
-   "row 5: Charge the card (4)",
-   "row 6: Write the ledger entry (5)",
-   "row 7: Notify the warehouse (6)",
-   "row 8: Check 2 passed? (decision)",
-   "row 9: Send the receipt (8)",
-   "row 10: Update the order status (9)",
-   "row 11: Done"
+   "rows 1-11: Request received / Load the customer account (1) / Score the fraud risk (2) / Check 1 passed? (decision) / Charge the card (4) / Write the ledger entry (5) / Notify the warehouse (6) / Check 2 passed? (decision) / Send the receipt (8) / Update the order status (9) / Done"
   ],
   "ok": true
  }

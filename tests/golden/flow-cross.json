@@ -55,7 +55,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 4,
   "layout": [
    "row 1: Left src | Right src",
    "row 2: Y | X"

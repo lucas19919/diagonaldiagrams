@@ -3,7 +3,7 @@
 The command line is diagonaldiagrams.cli.cli(); `python -m diagonaldiagrams` runs it.
 """
 
-__version__ = "0.9.1"
+__version__ = "0.10.0"
 
 
 def __getattr__(name):

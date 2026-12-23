@@ -11,6 +11,26 @@
   "source": "examples/agent_platform.json"
  },
  {
+  "file": "gallery/checkout-iso.svg",
+  "caption": "Any diagram as 3D blocks, with one flag.",
+  "source": "examples/checkout_groups.json"
+ },
+ {
+  "file": "gallery/load.svg",
+  "caption": "How tall a block stands can follow the data.",
+  "source": "examples/load.json"
+ },
+ {
+  "file": "gallery/sales.svg",
+  "caption": "3D columns, placed so none hides another's value.",
+  "source": "examples/sales.csv"
+ },
+ {
+  "file": "gallery/launch.svg",
+  "caption": "A mind map, from Mermaid.",
+  "source": "examples/launch.mmd"
+ },
+ {
   "file": "gallery/how-it-works.svg",
   "caption": "How a diagram gets made. Loops are drawn up the outside.",
   "source": "examples/how_it_works.mmd"

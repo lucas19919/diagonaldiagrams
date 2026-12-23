@@ -6,6 +6,10 @@ errors would be a generator bug, and run.py counts them separately.
 
 5-200 nodes, nested groups, lanes, constraints, every shape, long labels, back edges, self-loops.
 The same (kind, seed, n) always gives the same spec.
+
+flow+ and arch+ are the same scenes with a direction, groups that hold only groups, arrows with two
+heads or none, and hidden arrows. chain is a flow of one long run of steps with loops back and skips
+ahead, which wraps into columns that its long arrows pass.
 """
 import random
 
@@ -190,7 +194,58 @@ def arch(rng: random.Random, n: int) -> dict:
     return spec
 
 
-KINDS = {"flow": flow, "arch": arch}
+def more(make_spec):
+    """A generator's specs with the fields a plain one leaves at their defaults."""
+    def spec_of(rng, n):
+        spec = make_spec(rng, n)
+        spec["direction"] = rng.choice(["LR", "LR", "LR", "BT", "RL", "TB"])
+        prefix = spec["nodes"][0]["id"][0]
+        for e in spec["edges"]:
+            r = rng.random()
+            if r < 0.08:
+                e["arrow"] = "both"
+            elif r < 0.16:
+                e["arrow"] = "none"
+        for _ in range(max(1, n // 15)):
+            a, b = sorted(rng.sample(range(n), 2))
+            spec["edges"].append({"from": f"{prefix}{a}", "to": f"{prefix}{b}", "hidden": True})
+        groups = spec.get("groups") or []
+        if len(groups) > 1 and rng.random() < 0.7:  # a frame around frames, holding no node itself
+            for g in groups[:2]:
+                g.setdefault("parent", "outer")
+            if any(g["parent"] == "outer" for g in groups[:2]):
+                groups.append({"id": "outer", "name": "Everything around it"})
+        return spec
+    return spec_of
+
+
+def chain(rng: random.Random, n: int) -> dict:
+    n = max(n, 10)
+    nodes = [{"id": f"n{i}", "name": f"{rng.choice(MEDIUM)} {i}"} for i in range(n)]
+    pairs = [(i, i + 1) for i in range(n - 1)]
+    for _ in range(rng.randint(1, 3)):
+        pairs.append((rng.randrange(n // 2, n), rng.randrange(0, n // 2)))  # a loop back
+        a = rng.randrange(0, n // 2)
+        pairs.append((a, rng.randrange(a + 2, n)))  # a skip ahead
+    outs = {}
+    for a, _ in dict.fromkeys(pairs):
+        outs[a] = outs.get(a, 0) + 1
+    for i, k in outs.items():
+        if 2 <= k <= 3:
+            nodes[i].update(shape="diamond", name=rng.choice(QUESTIONS))
+    edges = [{"from": f"n{a}", "to": f"n{b}", **({"label": rng.choice(["yes", "no", "again"])} if outs[a] > 1 else {})}
+             for a, b in dict.fromkeys(pairs)]
+    spec = {"title": f"Fuzz chain {n}", "nodes": nodes, "edges": edges, "budget": False}
+    if rng.random() < 0.3:
+        spec["direction"] = "LR"
+    if rng.random() < 0.3:
+        lo = rng.randrange(0, n - 4)
+        spec["groups"] = [{"id": "g", "name": "Stage", "nodes": [f"n{i}" for i in range(lo, lo + 4)]}]
+    return spec
+
+
+KINDS = {"flow": flow, "arch": arch, "flow+": more(flow), "arch+": more(arch), "chain": chain}
+COMMAND = {"flow+": "flow", "arch+": "arch", "chain": "flow"}  # the command that draws a kind, where not its name
 
 
 def make(kind: str, seed: int, n: int) -> dict:

@@ -111,11 +111,8 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 6,
   "layout": [
-   "row 1: Push",
-   "row 2: CI tests",
-   "row 3: Risky? (decision)",
+   "rows 1-3: Push / CI tests / Risky? (decision)",
    "row 4: Fix | Review",
    "row 5: Ship"
   ],

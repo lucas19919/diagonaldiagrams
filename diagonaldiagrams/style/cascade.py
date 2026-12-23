@@ -1,6 +1,6 @@
 """The cascade: for each element, which declaration wins.
 
-Cascade(sheets) takes stylesheets lowest priority first: core defaults, theme, toolkit sheets,
+Cascade(sheets) takes stylesheets lowest priority first: core defaults, theme,
 preset, files from --style or the figure's `style`, inline rules. An element's own `style` (on its
 View) comes next, and a sheet marked "policy": true sits above everything. Within one sheet the more
 specific selector wins, then the later rule. There is no !important.
@@ -20,7 +20,7 @@ from .select import Selector
 from .tokens import bundled, sheet as bundled_sheet
 
 INHERITED = {"font-family", "font-size", "font-weight", "font-style", "color", "letter-spacing", "line-height",
-             "text-transform", "text-align"}
+             "text-transform"}
 SIDES = ("top", "right", "bottom", "left")
 
 
@@ -201,7 +201,7 @@ class Cascade:
 
     @property
     def defaults_layer(self):
-        """The last sheet that is part of the defaults (theme, toolkits, presets): the ones whose name
+        """The last sheet that is part of the defaults (theme, presets): the ones whose name
         is a bundled sheet's. Overrides only count above it. Worked out once."""
         if self._defaults_at is not None:
             return self._defaults_at

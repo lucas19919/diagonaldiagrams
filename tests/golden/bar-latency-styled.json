@@ -18,12 +18,10 @@
  "exit": 0,
  "html_sha256": "255ceea561084c5fcf62d25d498f1bed28bc072a7acde2496fe914ed67a3b7c2",
  "receipt": {
-  "caption": "Categorical comparison.",
   "cat": "service",
   "cmd": "bar",
   "corners": "editorial",
   "csv": "bar_latency.csv",
-  "figure": "Fig. 1",
   "grid": false,
   "group": null,
   "highlights": [

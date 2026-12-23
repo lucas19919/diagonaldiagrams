@@ -1,7 +1,7 @@
 {
  "argv": [
   "line",
-  "docs/data/bench_tools.csv",
+  "docs/data/bench_tools_0.8.csv",
   "--x",
   "steps",
   "--y",
@@ -18,13 +18,11 @@
   "Tokens used (average of 2 runs)"
  ],
  "exit": 0,
- "html_sha256": "041a8aa7d690b89d018e840e8dd714058f2f5a34ac1b516042340505d0811e88",
+ "html_sha256": "2ede738fcd9aead9019c738163883660a57f8bb9fe54c4df02b6324224e40ec7",
  "receipt": {
-  "caption": "Trend over time or continuous variable.",
   "cmd": "line",
   "corners": "editorial",
-  "csv": "bench_tools.csv",
-  "figure": "Fig. 1",
+  "csv": "bench_tools_0.8.csv",
   "grid": true,
   "group": "tool",
   "highlights": [
@@ -47,9 +45,9 @@
   "layout": [
    "x axis: Steps in the flowchart",
    "y axis: Tokens used (average of 2 runs)",
-   "series: D2 28k, Mermaid 20.5k, Graphviz 12.5k, Hand-written SVG 8,136, diagonaldiagrams 2,099"
+   "series: Mermaid CLI 15.4k, diagonaldiagrams 6,364, Pele 6,306"
   ],
   "ok": true,
-  "points": 20
+  "points": 12
  }
 }

@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="graphics-document" aria-roledescription="flow diagram" data-legibility="all" viewBox="0 0 333 731" width="333">
+<title></title>
+<desc></desc>
+<rect width="333" height="731" fill="#f7f1e5" aria-hidden="true"/>
+<defs><marker id="a" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0,10 3.5,0 7,2 3.5" fill="#6b5a49"/></marker><marker id="aa" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0,10 3.5,0 7,2 3.5" fill="#b5482a"/></marker><marker id="al" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0,10 3.5,0 7,2 3.5" fill="#2f6b5e"/></marker><marker id="ar" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto" markerUnits="userSpaceOnUse"><polygon points="0 0,10 3.5,0 7,2 3.5" fill="#75654f"/></marker></defs>
+<rect x="82.5" y="411" width="151.99" height="168" rx="12" fill="rgba(59,47,37,0.14)" fill-opacity=".35" stroke="#96846d" stroke-opacity=".55" data-group="Shipping" data-name="Shipping" data-members="Packing,InTransit" role="graphics-symbol" aria-roledescription="group" aria-label="Shipping: Packing, In transit"/>
+<text x="92.5" y="426" font-size="10" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#6b5a49" letter-spacing="0.6" aria-hidden="true">SHIPPING</text>
+<rect x="106.5" y="30" width="112" height="40" rx="20" fill="#f7f1e5" aria-hidden="true"/>
+<rect x="106.5" y="30" width="112" height="40" rx="20" fill="#fffdf8" stroke="#96846d" data-node="start" data-label="Start" role="graphics-symbol" aria-roledescription="start or end" aria-label="Start"/>
+<text x="162.5" y="54.7" font-size="13" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#3b2f25" text-anchor="middle" aria-hidden="true">Start</text>
+<rect x="106.5" y="118" width="112" height="40" rx="6" fill="#f7f1e5" aria-hidden="true"/>
+<rect x="106.5" y="118" width="112" height="40" rx="6" fill="#fffdf8" stroke="#96846d" data-node="Placed" data-label="Placed" role="graphics-symbol" aria-roledescription="box" aria-label="Placed"/>
+<text x="162.5" y="142.7" font-size="13" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#3b2f25" text-anchor="middle" aria-hidden="true">Placed</text>
+<rect x="106.5" y="206" width="112" height="40" rx="6" fill="#f7f1e5" aria-hidden="true"/>
+<rect x="106.5" y="206" width="112" height="40" rx="6" fill="#fffdf8" stroke="#96846d" data-node="Checking" data-label="Checking" role="graphics-symbol" aria-roledescription="box" aria-label="Checking"/>
+<text x="162.5" y="230.7" font-size="13" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#3b2f25" text-anchor="middle" aria-hidden="true">Checking</text>
+<polygon points="162.5,294 218.5,328.5 162.5,363 106.5,328.5" fill="#f7f1e5" aria-hidden="true"/>
+<polygon points="162.5,294 218.5,328.5 162.5,363 106.5,328.5" fill="#fffdf8" stroke="#96846d" data-node="Paid" data-label="?" data-cx="162.5" data-cy="328.5" role="graphics-symbol" aria-roledescription="decision" aria-label="?"/>
+<text x="162.5" y="332.8" font-size="13" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#3b2f25" text-anchor="middle" aria-hidden="true">?</text>
+<rect x="106.5" y="435" width="112" height="40" rx="6" fill="#f7f1e5" aria-hidden="true"/>
+<rect x="106.5" y="435" width="112" height="40" rx="6" fill="#fffdf8" stroke="#96846d" data-node="Packing" data-label="Packing" role="graphics-symbol" aria-roledescription="box" aria-label="Packing"/>
+<text x="162.5" y="459.7" font-size="13" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#3b2f25" text-anchor="middle" aria-hidden="true">Packing</text>
+<rect x="106.5" y="523" width="112" height="40" rx="6" fill="#f7f1e5" aria-hidden="true"/>
+<rect x="106.5" y="523" width="112" height="40" rx="6" fill="#fffdf8" stroke="#96846d" data-node="InTransit" data-label="In transit" role="graphics-symbol" aria-roledescription="box" aria-label="In transit"/>
+<text x="162.5" y="547.7" font-size="13" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#3b2f25" text-anchor="middle" aria-hidden="true">In transit</text>
+<rect x="106.5" y="627" width="112" height="40" rx="20" fill="#f7f1e5" aria-hidden="true"/>
+<rect x="106.5" y="627" width="112" height="40" rx="20" fill="#fffdf8" stroke="#96846d" data-node="end" data-label="End" role="graphics-symbol" aria-roledescription="start or end" aria-label="End"/>
+<text x="162.5" y="651.7" font-size="13" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#3b2f25" text-anchor="middle" aria-hidden="true">End</text>
+<path d="M162.5,70 L162.5,118" fill="none" stroke="#6b5a49" stroke-width="1.4" marker-end="url(#a)" data-from="start" data-to="Placed" data-label="" data-id="start-&gt;Placed" data-from-port="s" data-to-port="n" role="graphics-symbol" aria-roledescription="arrow" aria-label="Start to Placed"/>
+<path d="M162.5,158 L162.5,206" fill="none" stroke="#6b5a49" stroke-width="1.4" marker-end="url(#a)" data-from="Placed" data-to="Checking" data-label="payment sent" data-id="Placed-&gt;Checking:payment sent" data-from-port="s" data-to-port="n" role="graphics-symbol" aria-roledescription="arrow" aria-label="Placed to Checking: payment sent"/>
+<path d="M162.5,246 L162.5,294" fill="none" stroke="#6b5a49" stroke-width="1.4" marker-end="url(#a)" data-from="Checking" data-to="Paid" data-label="" data-id="Checking-&gt;Paid" data-from-port="s" data-to-port="n" role="graphics-symbol" aria-roledescription="arrow" aria-label="Checking to ?"/>
+<path d="M162.5,363 L162.5,435" fill="none" stroke="#6b5a49" stroke-width="1.4" marker-end="url(#a)" data-from="Paid" data-to="Packing" data-label="yes" data-id="Paid-&gt;Packing:yes" data-from-port="s" data-to-port="n" role="graphics-symbol" aria-roledescription="arrow" aria-label="? to Packing: yes"/>
+<path d="M218.5,328.5 L242.5,328.5 Q250.5,328.5 250.5,320.5 L250.5,146 Q250.5,138 242.5,138 L218.5,138" fill="none" stroke="#6b5a49" stroke-width="1.4" marker-end="url(#a)" data-from="Paid" data-to="Placed" data-label="no" data-id="Paid-&gt;Placed:no" data-from-port="e" data-to-port="e" role="graphics-symbol" aria-roledescription="arrow" aria-label="? to Placed: no"/>
+<path d="M162.5,475 L162.5,523" fill="none" stroke="#6b5a49" stroke-width="1.4" marker-end="url(#a)" data-from="Packing" data-to="InTransit" data-label="" data-id="Packing-&gt;InTransit" data-from-port="s" data-to-port="n" role="graphics-symbol" aria-roledescription="arrow" aria-label="Packing to In transit"/>
+<path d="M162.5,563 L162.5,627" fill="none" stroke="#6b5a49" stroke-width="1.4" marker-end="url(#a)" data-from="InTransit" data-to="end" data-label="" data-id="InTransit-&gt;end" data-from-port="s" data-to-port="n" role="graphics-symbol" aria-roledescription="arrow" aria-label="In transit to End"/>
+<rect x="166.5" y="173" width="74" height="16" rx="2" fill="#f7f1e5" aria-hidden="true"/>
+<text x="203.5" y="185" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#6b5a49" text-anchor="middle" aria-hidden="true">payment sent</text>
+<rect x="166.5" y="378" width="26" height="16" rx="2" fill="#f7f1e5" aria-hidden="true"/>
+<text x="179.5" y="390" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#6b5a49" text-anchor="middle" aria-hidden="true">yes</text>
+<rect x="254.5" y="224.25" width="20" height="16" rx="2" fill="#f7f1e5" aria-hidden="true"/>
+<text x="264.5" y="236.25" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#6b5a49" text-anchor="middle" aria-hidden="true">no</text>
+<line x1="30" y1="691" x2="303" y2="691" stroke="rgba(59,47,37,0.14)" stroke-width=".8" aria-hidden="true"/>
+<text x="30" y="709" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#6b5a49">box = step, diamond = decision, rounded = start or end</text>
+</svg>

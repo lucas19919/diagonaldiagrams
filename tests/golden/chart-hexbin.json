@@ -1,0 +1,40 @@
+{
+ "argv": [
+  "chart",
+  "hexbin",
+  "tests/golden/inputs/charts/hexbin.csv",
+  "--title",
+  "hexbin"
+ ],
+ "exit": 0,
+ "html_sha256": "0c134c6c55bfb4a09b98b1bc536af1e27ce3e438b7b26279fbeec8ca9a4dabcc",
+ "receipt": {
+  "a": null,
+  "b": null,
+  "budget": true,
+  "cmd": "chart",
+  "grid": true,
+  "group": null,
+  "hi": null,
+  "highlights": [],
+  "kind": "hexbin",
+  "label": null,
+  "lo": null,
+  "markers": true,
+  "parent": null,
+  "receipt": 2,
+  "size": null,
+  "source": "",
+  "src": "hexbin.csv",
+  "subtitle": "",
+  "theme": "editorial",
+  "title": "hexbin",
+  "val": null,
+  "x": null,
+  "y": null
+ },
+ "verdict": {
+  "items": 6,
+  "ok": true
+ }
+}

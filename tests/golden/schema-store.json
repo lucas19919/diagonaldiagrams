@@ -4,7 +4,7 @@
   "examples/show_store.json"
  ],
  "exit": 0,
- "html_sha256": "c3631effff5d3848f530be9c3414c41be73fbb704a51446d17c94038048a0e2e",
+ "html_sha256": "3ab32c6b5ed31e518b1647ba926f0801f20da7157f10c41dc108b5dc6aa0c868",
  "receipt": {
   "auto": false,
   "cmd": "schema",
@@ -296,9 +296,7 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 5,
   "layout": [
-   "tables: datasets, runs, checkpoints, metrics, evals",
    "column 1: datasets",
    "column 2: runs | metrics",
    "column 3: checkpoints | evals"

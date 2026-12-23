@@ -206,7 +206,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 12,
   "layout": [
    "row 1: Models | AIP Logic | AIP Evals",
    "row 2: Workshop | Ontology | Automate",

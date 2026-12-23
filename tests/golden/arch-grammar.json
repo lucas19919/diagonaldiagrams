@@ -206,7 +206,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 12,
   "layout": [
    "row 1: Axiom | Lemma | strohmann",
    "row 2: Python wheel | Engine | Grammar",

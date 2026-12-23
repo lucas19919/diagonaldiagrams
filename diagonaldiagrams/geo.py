@@ -1,8 +1,12 @@
 """Point maps on the built-in coastline, and the map helpers the geo charts share."""
-import csv, functools, json
+import functools
+import json
+import math
+from types import SimpleNamespace
 from .errors import SpecError
-from ._draw import figure_heading
-from ._text import esc
+from ._data import column, number, read_columns, read_csv, where
+from ._draw import figure_heading, fmt_value
+from ._text import _text_w, esc
 from ._theme import MONO, SANS, THEME, _hit
 
 
@@ -27,389 +31,213 @@ def _land_rings():
     return rings
 
 
-def _clip_poly(ring, minx, miny, maxx, maxy):
-    """Sutherland–Hodgman clip of a lon/lat ring to a box."""
-    def edge(poly, inside, cross):
-        if not poly:
-            return []
-        out, prev = [], poly[-1]
-        pin = inside(prev)
-        for cur in poly:
-            cin = inside(cur)
-            if cin:
-                if not pin:
-                    out.append(cross(prev, cur))
-                out.append(cur)
-            elif pin:
-                out.append(cross(prev, cur))
-            prev, pin = cur, cin
-        return out
-
-    def lerp(a, b, t):
-        return (a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t)
-
-    def xclip(poly, x, keep_left):
-        def inside(p):
-            return p[0] <= x if keep_left else p[0] >= x
-        def cross(a, b):
-            dx = b[0] - a[0]
-            t = 0.0 if dx == 0 else (x - a[0]) / dx
-            return lerp(a, b, max(0.0, min(1.0, t)))
-        return edge(poly, inside, cross)
-
-    def yclip(poly, y, keep_low):
-        def inside(p):
-            return p[1] <= y if keep_low else p[1] >= y
-        def cross(a, b):
-            dy = b[1] - a[1]
-            t = 0.0 if dy == 0 else (y - a[1]) / dy
-            return lerp(a, b, max(0.0, min(1.0, t)))
-        return edge(poly, inside, cross)
-
-    ring = xclip(ring, maxx, True)
-    ring = xclip(ring, minx, False)
-    ring = yclip(ring, maxy, True)
-    ring = yclip(ring, miny, False)
+def _clip(ring, box):
+    """The part of a lon/lat ring inside box (min lon, min lat, max lon, max lat). Sutherland-Hodgman."""
+    for axis, edge, keep in ((0, box[2], -1), (0, box[0], 1), (1, box[3], -1), (1, box[1], 1)):
+        out = []
+        for a, b in zip([ring[-1]] + ring[:-1], ring) if ring else ():
+            ain, bin_ = keep * (a[axis] - edge) >= 0, keep * (b[axis] - edge) >= 0
+            if ain != bin_:
+                u = (edge - a[axis]) / (b[axis] - a[axis])
+                out.append((a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u))
+            if bin_:
+                out.append(b)
+        ring = out
     return ring
 
 
 def _map_colors(t):
+    """Water, land and coast for a light or a dark theme."""
     paper = t.get("paper") or ""
-    dark = False
     if paper.startswith("#") and len(paper) >= 7:
-        r, g, b = int(paper[1:3], 16), int(paper[3:5], 16), int(paper[5:7], 16)
-        dark = 0.3 * r + 0.59 * g + 0.11 * b < 140
-    if dark:
-        return "#1c2838", "#3a4358", "#8b95a8"
+        r, g, b = (int(paper[i:i + 2], 16) for i in (1, 3, 5))
+        if 0.3 * r + 0.59 * g + 0.11 * b < 140:
+            return "#1c2838", "#3a4358", "#8b95a8"
     return "#d5e3ec", "#f4f0e8", "#8d97a8"
 
 
 def _merc(lon, lat):
-    import math
-    lat = max(-85.0, min(85.0, float(lat)))
-    x = math.radians(float(lon))
-    y = math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
-    return x, y
+    lat = max(-85.0, min(85.0, lat))
+    return math.radians(lon), math.log(math.tan(math.pi / 4 + math.radians(lat) / 2))
 
 
-def _load_geo(path, latcol, loncol, labelcol, valcol):
-    """CSV points, or GeoJSON points / polygon rings. Returns points, rings, value label."""
-    points, rings = [], []
-    if path.lower().endswith(".csv"):
-        with open(path, newline="", encoding="utf-8") as f:
-            r = csv.DictReader(f)
-            cols = r.fieldnames or []
-            def pick(pref, fallbacks):
-                if pref and pref in cols:
-                    return pref
-                for c in cols:
-                    if c.lower() in fallbacks:
-                        return c
-                return None
-            lc = pick(latcol, ("lat", "latitude", "y"))
-            nc = pick(loncol, ("lon", "lng", "long", "longitude", "x"))
-            if not lc or not nc:
-                raise SpecError(f"{path}: need lat/lon columns, got {cols}")
-            lb = pick(labelcol, ("name", "city", "label"))
-            vc = pick(valcol, ("value", "val", "pop", "weight"))
-            for row in r:
-                try:
-                    item = {"lat": float(row[lc]), "lon": float(row[nc]),
-                            "label": (row.get(lb) or "") if lb else "",
-                            "val": float(row[vc]) if vc and row.get(vc) not in (None, "") else None}
-                except (TypeError, ValueError, KeyError):
-                    continue
-                if not (-90 <= item["lat"] <= 90 and -180 <= item["lon"] <= 180):
-                    continue
-                points.append(item)
-        return points, rings
-    with open(path, encoding="utf-8") as f:
-        data = json.load(f)
-    feats = data.get("features", []) if isinstance(data, dict) else []
-    for ft in feats:
-        g = ft.get("geometry") or {}
-        props = ft.get("properties") or {}
-        label = str(props.get(labelcol) or props.get("name") or props.get("city") or "")
-        raw = props.get(valcol) if valcol else props.get("value")
+def shape(proj, rings):
+    """Rings of lon/lat points as one path, for fill-rule evenodd: an inner ring is a hole."""
+    return " ".join("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in (proj(p[0], p[1]) for p in ring)) + " Z" for ring in rings if len(ring) > 2)
+
+
+def map_open(t, title, subtitle, places, grid=True, width=760, chrome=True, extra=0, grow=0):
+    """A map around places (lon, lat pairs): heading, water, coastline and graticule. Draw into .parts with
+    .proj(lon, lat), then map_close()."""
+    lo, hi = [], []
+    for k, least in ((0, 0.6), (1, 0.5)):
+        a, b = min(p[k] for p in places), max(p[k] for p in places)
+        edge = max((b - a) * 0.08, (least - (b - a)) / 2)
+        lo.append(a - edge)
+        hi.append(b + edge)
+    (left, bottom), (right, top) = _merc(*lo), _merc(*hi)
+    head, hh = figure_heading(t, title, subtitle, x=36, width=width) if chrome else ([], 12)
+    ox, oy, pw = 48, hh, width - 84
+    zoom = min(pw / (right - left), 420 / (top - bottom))
+    least = 260
+    if grow:  # the height to fill instead, by showing more around the places
+        least = max(150, max(least, (top - bottom) * zoom) + grow)
+        zoom = min(pw / (right - left), least / (top - bottom))
+    # show more of the surroundings rather than a narrow strip, but nothing past the date line or the poles
+    more = max(0, pw / zoom - (right - left)) / 2
+    left, right = max(left - more, min(left, -math.pi)), min(right + more, max(right, math.pi))
+    more, end = max(0, least / zoom - (top - bottom)) / 2, _merc(0, 85)[1]
+    bottom, top = max(bottom - more, min(bottom, -end)), min(top + more, max(top, end))
+    lo, hi = ([math.degrees(x), math.degrees(2 * math.atan(math.exp(y)) - math.pi / 2)] for x, y in ((left, bottom), (right, top)))
+    w, h = (right - left) * zoom, (top - bottom) * zoom
+    x0, y0, ph = ox + (pw - w) / 2, oy, h
+
+    def proj(lon, lat):
+        x, y = _merc(lon, lat)
+        return x0 + (x - left) * zoom, y0 + (top - y) * zoom
+    water, land, coast = _map_colors(t)
+    box = (*lo, *hi)
+    m = SimpleNamespace(t=t, proj=proj, W=width, H=round(oy + ph + 70 + extra), ox=ox, below=oy + ph, x0=x0, y0=y0, w=w, h=h, zoom=zoom, box=box)
+    m.parts = [f'<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 {width} {m.H}" width="{width}"><title>{esc(title)}</title>',
+               f'<desc>{esc(subtitle or title)}</desc>', f'<rect width="{width}" height="{m.H}" fill="{t["card"]}"/>', *head,
+               f'<rect x="{x0:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{h:.1f}" fill="{water}" stroke="{t["rule"]}"/>',
+               f'<clipPath id="mapframe"><rect x="{x0:.1f}" y="{y0:.1f}" width="{w:.1f}" height="{h:.1f}"/></clipPath>',
+               '<g clip-path="url(#mapframe)">']
+    rings = [r for r in (_clip(ring, box) for ring in _land_rings()) if len(r) > 2]
+    if rings:
+        m.parts.append(f'<path d="{shape(proj, rings)}" fill="{land}" stroke="{coast}" stroke-width="0.7" stroke-linejoin="round"/>')
+    span = max(hi[0] - lo[0], hi[1] - lo[1])
+    step = next((s for s in (0.1, 0.2, 0.5, 1, 2, 5, 10, 15, 30) if span / s <= 6), 45)
+    m.labels = []
+    for k in (0, 1):
+        for i in range(math.ceil(lo[k] / step), math.floor(hi[k] / step) + 1):
+            v = i * step
+            x, y = proj(v, lo[1]) if k == 0 else proj(lo[0], v)
+            if grid:
+                m.parts.append(f'<line x1="{x:.1f}" y1="{y:.1f}" x2="{x if k == 0 else x0 + w:.1f}" y2="{y0 if k == 0 else y:.1f}" '
+                               f'stroke="{coast}" stroke-opacity="0.55" stroke-width="0.7"/>')
+            side = "NS"[v < 0] if k else "EW"[v < 0]
+            at = (x, y0 + h + 14, "middle") if k == 0 else (x0 - 6, y + 3, "end")
+            m.labels.append(f'<text x="{at[0]:.1f}" y="{at[1]:.1f}" font-size="9" font-family="{MONO}" fill="{t["soft"]}" '
+                            f'text-anchor="{at[2]}">{abs(v):g}°{side if v else ""}</text>')
+    return m
+
+
+def map_close(m, count, note):
+    """Close the map: the graticule's labels, a scale bar where one length holds across the map, and the footer."""
+    t = m.t
+    m.parts.append("</g>")
+    m.parts += m.labels
+    if m.box[3] - m.box[1] < 20:  # Mercator stretches with latitude: past this a bar is wrong at the edges
+        km = 6378.137 * math.cos(math.radians((m.box[1] + m.box[3]) / 2)) / m.zoom  # per pixel
+        n = max((c for c in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000) if c / km <= m.w * 0.22), default=1)
+        x, y, w = m.x0, m.y0 + m.h + 30, n / km  # under the map, where it can't cover a place
+        m.parts += [f'<path d="M{x:.1f},{y - 4:.1f} v8 m0,-4 h{w:.1f} m0,-4 v8" fill="none" stroke="{t["ink"]}" stroke-width="1.5"/>',
+                    f'<text x="{x + w + 8:.1f}" y="{y + 3.5:.1f}" font-size="10" font-family="{MONO}" fill="{t["ink"]}">{n:,} km</text>']
+    m.parts.append(f'<text x="36" y="{m.H - 14}" font-size="10.5" font-family="{MONO}" fill="{t["soft"]}">{esc(note)} · Web Mercator</text>')
+    m.parts.append("</svg>")
+    return "\n".join(m.parts), m.W, m.H, count
+
+
+def check_places(items, lat="lat", lon="lon"):
+    """An error for places off the globe."""
+    odd = [it for it in items if not (-90 <= it[lat] <= 90 and -180 <= it[lon] <= 180)]
+    if odd:
+        raise SpecError(f"{lat} or {lon} off the globe ({where(odd)})", f"{lat} runs -90 to 90 and {lon} -180 to 180; are they swapped?")
+
+
+def read_places(path, latcol=None, loncol=None, labelcol=None, valcol=None, warn=None):
+    """Points and polygon rings from a CSV or a GeoJSON file. Each point has lat, lon, label and val."""
+    warn = [] if warn is None else warn
+    if not str(path).lower().endswith((".json", ".geojson")):
+        cols, rows = read_csv(path)
+        lat = column(cols, latcol, ("lat", "latitude", "y"))
+        lon = column(cols, loncol, ("lon", "lng", "long", "longitude", "x"))
+        if not lat or not lon:
+            raise SpecError(f"geo needs lat and lon columns; found {', '.join(cols)}", "name them lat and lon, or pass --lat NAME --lon NAME")
+        items, _ = read_columns(rows, {
+            "lat": (lat, "number", True), "lon": (lon, "number", True), "label": (column(cols, labelcol, ("name", "city", "label")), "text", False),
+            "val": (column(cols, valcol, ("value", "val", "pop", "weight")), "number", False)}, warn)
+        rings = []
+    else:
         try:
-            val = float(raw) if raw not in (None, "") else None
-        except (TypeError, ValueError):
-            val = None
-        gt = g.get("type")
-        coords = g.get("coordinates") or []
-        if gt == "Point" and len(coords) >= 2:
-            lon, lat = coords[0], coords[1]
-            if -90 <= lat <= 90 and -180 <= lon <= 180:
-                points.append({"lat": lat, "lon": lon, "label": label, "val": val})
-        elif gt == "Polygon":
-            if coords:
-                rings.append(coords[0])
-        elif gt == "MultiPolygon":
-            for poly in coords:
-                if poly:
-                    rings.append(poly[0])
-    return points, rings
+            with open(path, encoding="utf-8-sig") as f:
+                data = json.load(f)
+        except FileNotFoundError:
+            raise SpecError(f"no file {path}", "check the path") from None
+        except ValueError as e:
+            raise SpecError(f"bad JSON: {e}", "strict JSON: double quotes, no trailing commas, no comments") from None
+        items, rings = [], []
+        key = valcol or "value"
+        for i, ft in enumerate((data.get("features") or [data]) if isinstance(data, dict) else []):
+            g, props = ft.get("geometry") or {}, ft.get("properties") or {}
+            kind, at, raw = g.get("type"), g.get("coordinates") or [], props.get(key)
+            if kind == "Polygon":
+                rings.append(at)
+            elif kind == "MultiPolygon":
+                rings += at
+            elif kind == "Point" and len(at) > 1:
+                val = number(raw)
+                if val is None and raw not in (None, ""):
+                    raise SpecError(f"{key}: {raw!r} (item {i + 1}) is not a number", "write plain numbers, or leave it out")
+                items.append({"lat": at[1], "lon": at[0], "label": str(props.get(labelcol or "name") or props.get("city") or ""), "val": val,
+                              "_row": ft, "_at": i})
+            else:
+                warn.append({"msg": f"item {i + 1} left out: a {kind or 'feature without a geometry'} is not drawn", "fix": "geo draws Point, Polygon and MultiPolygon"})
+        if not items and not rings:
+            raise SpecError(f"{path}: no coordinates", "pass a GeoJSON FeatureCollection of Points or Polygons, or a CSV with lat and lon")
+    check_places(items)
+    low = [it for it in items if it["val"] is not None and it["val"] < 0]
+    if low:
+        raise SpecError(f"a value below 0 ({where(low)})", "dot area follows the value, so it needs 0 or more; leave --val out to draw plain dots")
+    return items, rings
 
 
 def render_geo(spec_path, latcol=None, loncol=None, labelcol=None, valcol=None,
-               title="Map", subtitle="", figure="Fig. 1", source="", theme=None, width=760, chrome=True,
-               grid=True, markers=True, highlights=None):
-    """Point map on a built-in coastline. Web Mercator. GeoJSON polygons are drawn on top.
-    Stdlib only. A figure, not a tiled GIS."""
-    import math
-    t = theme or THEME
-    points, rings = _load_geo(spec_path, latcol, loncol, labelcol, valcol)
-    samples = [(p["lon"], p["lat"]) for p in points]
-    for ring in rings:
-        for c in ring:
-            if len(c) >= 2:
-                samples.append((c[0], c[1]))
-    if len(samples) < 1:
-        raise SpecError(f"{spec_path}: no coordinates")
-    lons = [s[0] for s in samples]
-    lats = [s[1] for s in samples]
-    minlon, maxlon = min(lons), max(lons)
-    minlat, maxlat = min(lats), max(lats)
-    if maxlon - minlon < 0.4:
-        mid = (minlon + maxlon) / 2
-        minlon, maxlon = mid - 0.3, mid + 0.3
-    if maxlat - minlat < 0.4:
-        mid = (minlat + maxlat) / 2
-        minlat, maxlat = mid - 0.25, mid + 0.25
-    pad_x = (maxlon - minlon) * 0.08
-    pad_y = (maxlat - minlat) * 0.08
-    minlon -= pad_x
-    maxlon += pad_x
-    minlat -= pad_y
-    maxlat += pad_y
-    corners = [_merc(minlon, minlat), _merc(maxlon, minlat), _merc(minlon, maxlat), _merc(maxlon, maxlat)]
-    minx = min(c[0] for c in corners)
-    maxx = max(c[0] for c in corners)
-    miny = min(c[1] for c in corners)
-    maxy = max(c[1] for c in corners)
-    W = width
-    head_bits, head_h = figure_heading(t, title, subtitle, x=36) if chrome else ([], 12)
-    ox, oy = 48, head_h
-    pw, ph = W - ox - 36, 420
-    H = oy + ph + 56
-    sx = (maxx - minx) or 1
-    sy = (maxy - miny) or 1
-    # fit, preserving mercator aspect inside the panel
-    aspect = sx / sy
-    panel_aspect = pw / ph
-    if aspect > panel_aspect:
-        used_w, used_h = pw, pw / aspect
-    else:
-        used_h, used_w = ph, ph * aspect
-    x0 = ox + (pw - used_w) / 2
-    y0 = oy + (ph - used_h) / 2
-
-    def proj(lon, lat):
-        mx, my = _merc(lon, lat)
-        px = x0 + (mx - minx) / sx * used_w
-        py = y0 + (maxy - my) / sy * used_h
-        return px, py
-
-    parts = [f'<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 {W} {H}" width="{W}"><title>{esc(title)}</title>',
-             f'<desc>{esc(subtitle or "Locations")}</desc>',
-             f'<rect width="{W}" height="{H}" fill="{t["card"]}"/>']
-    parts.extend(head_bits)
-    water, land, coast = _map_colors(t)
-    parts.append(f'<rect x="{ox}" y="{oy}" width="{pw}" height="{ph}" fill="{water}" stroke="{t["rule"]}"/>')
-    parts.append(f'<clipPath id="mapframe"><rect x="{x0:.1f}" y="{y0:.1f}" width="{used_w:.1f}" height="{used_h:.1f}"/></clipPath>')
-    parts.append('<g clip-path="url(#mapframe)">')
-    for ring in _land_rings():
-        lons_r = [p[0] for p in ring]
-        lats_r = [p[1] for p in ring]
-        if max(lons_r) < minlon or min(lons_r) > maxlon or max(lats_r) < minlat or min(lats_r) > maxlat:
-            continue
-        clipped = _clip_poly(ring, minlon, minlat, maxlon, maxlat)
-        if len(clipped) < 3:
-            continue
-        seq = []
-        for lon, lat in clipped:
-            px, py = proj(lon, lat)
-            seq.append(f"{px:.1f},{py:.1f}")
-        parts.append(f'<polygon points="{" ".join(seq)}" fill="{land}" stroke="{coast}" stroke-width="0.7" stroke-linejoin="round"/>')
-    # graticule on nice degree steps
-    span = max(maxlon - minlon, maxlat - minlat)
-    step = 1
-    for cand in (1, 2, 5, 10, 15, 30, 45):
-        if span / cand <= 6:
-            step = cand
-            break
-    def nice_deg(lo, hi):
-        import math as _m
-        a = _m.ceil(lo / step) * step
-        v = a
-        while v < hi - 1e-9:
-            yield v
-            v += step
-    labels = []
-    for lon in nice_deg(minlon, maxlon):
-        x, _ = proj(lon, (minlat + maxlat) / 2)
-        if grid:
-            parts.append(f'<line x1="{x:.1f}" y1="{y0:.1f}" x2="{x:.1f}" y2="{y0+used_h:.1f}" stroke="{coast}" stroke-opacity="0.55" stroke-width="0.7"/>')
-        labels.append(f'<text x="{x:.1f}" y="{y0+used_h+14:.1f}" font-size="9" font-family="{MONO}" fill="{t["soft"]}" text-anchor="middle">{lon:.0f}°</text>')
-    for lat in nice_deg(minlat, maxlat):
-        _, y = proj((minlon + maxlon) / 2, lat)
-        if grid:
-            parts.append(f'<line x1="{x0:.1f}" y1="{y:.1f}" x2="{x0+used_w:.1f}" y2="{y:.1f}" stroke="{coast}" stroke-opacity="0.55" stroke-width="0.7"/>')
-        labels.append(f'<text x="{x0-6:.1f}" y="{y+3:.1f}" font-size="9" font-family="{MONO}" fill="{t["soft"]}" text-anchor="end">{lat:.0f}°</text>')
-    vals = [p["val"] for p in points if p["val"] is not None]
-    vmin, vmax = (min(vals), max(vals)) if vals else (0, 1)
-    if vmin == vmax:
-        vmax = vmin + 1
-    for ring in rings:
-        seq = []
-        for c in ring:
-            if len(c) < 2:
-                continue
-            px, py = proj(c[0], c[1])
-            seq.append(f"{px:.1f},{py:.1f}")
-        if len(seq) >= 3:
-            parts.append(f'<polygon points="{" ".join(seq)}" fill="{t["accent_tint"]}" stroke="{t["ink"]}" stroke-width="1"/>')
-    parts.append("</g>")
-    parts.extend(labels)
-    show_labels = len(points) <= 16
+               title="Map", subtitle="", source="", theme=None, width=None, chrome=True,
+               grid=True, markers=True, highlights=None, warn=None, grow=0):
+    """Points on a built-in coastline, in Web Mercator, their area following --val. GeoJSON polygons are
+    drawn over the land. A figure, not a tiled map."""
+    warn = [] if warn is None else warn
+    points, polys = read_places(spec_path, latcol, loncol, labelcol, valcol, warn)
+    m = map_open(theme or THEME, title, subtitle, [(p["lon"], p["lat"]) for p in points] + [c for rings in polys for ring in rings for c in ring],
+                 grid, width or 760, chrome, grow=grow)
+    t = m.t
+    for rings in polys:
+        m.parts.append(f'<path d="{shape(m.proj, rings)}" fill="{t["accent_tint"]}" fill-rule="evenodd" stroke="{t["ink"]}" stroke-width="1"/>')
+    most = max((p["val"] for p in points if p["val"] is not None), default=0)
+    dots = []
     for p in points:
-        hit = _hit(highlights, p["label"], p["lat"], p["lon"])
-        if not markers and not hit:
-            continue
-        px, py = proj(p["lon"], p["lat"])
-        if p["val"] is None:
-            r = 4.5
-            col = t["accent"]
-        else:
-            u = (p["val"] - vmin) / (vmax - vmin)
-            r = 4 + 10 * u
-            col = t["link"] if u < 0.66 else t["accent"]
-        if hit:
-            col = t["accent"]
-            r += 3
-        parts.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{r:.1f}" fill="{col}" fill-opacity="0.9" stroke="{t["card"]}" stroke-width="{"1.6" if hit else "1"}"/>')
-        if (show_labels or hit) and p["label"]:
-            parts.append(f'<text x="{px+r+4:.1f}" y="{py-r:.1f}" font-size="11" font-family="{SANS}" fill="{t["ink"]}">{esc(p["label"])}</text>')
-    # scale bar from mercator metres at mid latitude
-    midlat = (minlat + maxlat) / 2
-    m_per_rad = 6378137 * math.cos(math.radians(midlat))
-    m_per_px = m_per_rad / (used_w / sx)
-    target = used_w * 0.22 * m_per_px
-    nice_m = 1
-    for cand in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000):
-        if cand * 1000 <= target:
-            nice_m = cand
-    bar_px = (nice_m * 1000) / m_per_px if m_per_px else 40
-    bx, by = x0 + 12, y0 + used_h - 18
-    parts.append(f'<rect x="{bx-4:.1f}" y="{by-18:.1f}" width="{bar_px+12:.1f}" height="26" fill="{water}" fill-opacity="0.92"/>')
-    parts.append(f'<line x1="{bx:.1f}" y1="{by:.1f}" x2="{bx+bar_px:.1f}" y2="{by:.1f}" stroke="{t["ink"]}" stroke-width="2"/>')
-    parts.append(f'<line x1="{bx:.1f}" y1="{by-4:.1f}" x2="{bx:.1f}" y2="{by+4:.1f}" stroke="{t["ink"]}" stroke-width="1.2"/>')
-    parts.append(f'<line x1="{bx+bar_px:.1f}" y1="{by-4:.1f}" x2="{bx+bar_px:.1f}" y2="{by+4:.1f}" stroke="{t["ink"]}" stroke-width="1.2"/>')
-    unit = f"{nice_m} km" if nice_m < 1000 else f"{nice_m/1000:g}k km"
-    parts.append(f'<text x="{bx:.1f}" y="{by-8:.1f}" font-size="10" font-family="{MONO}" fill="{t["ink"]}">{esc(unit)}</text>')
-    # north
-    nx, ny = x0 + used_w - 18, y0 + 22
-    parts.append(f'<line x1="{nx:.1f}" y1="{ny+16:.1f}" x2="{nx:.1f}" y2="{ny-10:.1f}" stroke="{t["ink"]}" stroke-width="1.2"/>')
-    parts.append(f'<polygon points="{nx:.1f},{ny-16:.1f} {nx-4:.1f},{ny-6:.1f} {nx+4:.1f},{ny-6:.1f}" fill="{t["ink"]}"/>')
-    parts.append(f'<text x="{nx+8:.1f}" y="{ny-8:.1f}" font-size="10" font-family="{MONO}" fill="{t["ink"]}">N</text>')
-    note = f"n = {len(points)}"
-    if rings:
-        note += f" · {len(rings)} polygons"
+        x, y = m.proj(p["lon"], p["lat"])
+        dots.append((x, y, 4.5 if p["val"] is None or not most else max(1.5, 15 * (p["val"] / most) ** 0.5), p,
+                     _hit(highlights, p["label"], p["lat"], p["lon"])))
+    dots.sort(key=lambda d: (d[4], -d[2]))  # small dots and highlighted ones on top
+    taken = [(x - r, y - r, x + r, y + r) for x, y, r, _, _ in dots]
+    names, bare = [], []
+    for x, y, r, p, lit in dots:
+        if markers or lit:
+            name = p["label"] + (f": {fmt_value(p['val'])}" if p["val"] is not None else "")
+            m.parts.append(f'<circle cx="{x:.1f}" cy="{y:.1f}" r="{r:.1f}" fill="{t["accent" if lit else "link"]}" fill-opacity="0.85" '
+                           f'stroke="{t["card"]}" stroke-width="1"><title>{esc(name)}</title></circle>')
+        if p["label"] and (lit or len(points) <= 16):
+            w = _text_w(p["label"], 11)
+            for tx, ty in ((x + r + 4, y + 4), (x - r - 4 - w, y + 4), (x - w / 2, y - r - 5), (x - w / 2, y + r + 13)):
+                b = (tx, ty - 10, tx + w, ty + 3)
+                if m.x0 < b[0] and b[2] < m.x0 + m.w and m.y0 < b[1] and b[3] < m.y0 + m.h and not any(
+                        b[0] < o[2] and o[0] < b[2] and b[1] < o[3] and o[1] < b[3] for o in taken):
+                    taken.append(b)
+                    names.append(f'<text x="{tx:.1f}" y="{ty:.1f}" font-size="11" font-family="{SANS}" fill="{t["ink"]}">{esc(p["label"])}</text>')
+                    break
+            else:
+                bare.append(p["label"])
+    m.labels += names
+    if bare:
+        warn.append({"msg": f"no room to write {', '.join(bare[:4])}{' ...' if len(bare) > 4 else ''}", "fix": "draw fewer places, or a smaller region"})
+    note = [f"n = {len(points)}"] if points else []
+    if polys:
+        note.append(f"{len(polys)} polygons")
+    if most:
+        note.append(f"largest dot: {fmt_value(most)}")
     if source:
-        note += f" · Source: {source}"
-    note += " · Web Mercator"
-    parts.append(f'<text x="36" y="{H-14}" font-size="10.5" font-family="{MONO}" fill="{t["soft"]}">{esc(note)}</text>')
-    parts.append("</svg>")
-    return "\n".join(parts), W, H, len(points)
-
-
-def _map_stage(t, title, subtitle, samples, width=760):
-    import math
-    lons = [s[0] for s in samples]
-    lats = [s[1] for s in samples]
-    minlon, maxlon = min(lons), max(lons)
-    minlat, maxlat = min(lats), max(lats)
-    if maxlon - minlon < 0.4:
-        mid = (minlon + maxlon) / 2
-        minlon, maxlon = mid - 0.3, mid + 0.3
-    if maxlat - minlat < 0.4:
-        mid = (minlat + maxlat) / 2
-        minlat, maxlat = mid - 0.25, mid + 0.25
-    pad_x = (maxlon - minlon) * 0.08
-    pad_y = (maxlat - minlat) * 0.08
-    minlon, maxlon = minlon - pad_x, maxlon + pad_x
-    minlat, maxlat = minlat - pad_y, maxlat + pad_y
-    corners = [_merc(minlon, minlat), _merc(maxlon, minlat), _merc(minlon, maxlat), _merc(maxlon, maxlat)]
-    minx, maxx = min(c[0] for c in corners), max(c[0] for c in corners)
-    miny, maxy = min(c[1] for c in corners), max(c[1] for c in corners)
-    W = width
-    head, hh = figure_heading(t, title, subtitle, x=36)
-    ox, oy, pw, ph = 48, hh, W - 84, 420
-    H = oy + ph + 56
-    sx, sy = (maxx - minx) or 1, (maxy - miny) or 1
-    aspect, panel = sx / sy, pw / ph
-    if aspect > panel:
-        used_w, used_h = pw, pw / aspect
-    else:
-        used_h, used_w = ph, ph * aspect
-    x0 = ox + (pw - used_w) / 2
-    y0 = oy + (ph - used_h) / 2
-
-    def proj(lon, lat):
-        mx, my = _merc(lon, lat)
-        return x0 + (mx - minx) / sx * used_w, y0 + (maxy - my) / sy * used_h
-
-    parts = [
-        f'<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 {W} {H}" width="{W}"><title>{esc(title or "map")}</title>',
-        f'<desc>{esc(subtitle or title or "map")}</desc>',
-        f'<rect width="{W}" height="{H}" fill="{t["card"]}"/>',
-    ]
-    parts.extend(head)
-    water, land, coast = _map_colors(t)
-    parts.append(f'<rect x="{ox}" y="{oy}" width="{pw}" height="{ph}" fill="{water}" stroke="{t["rule"]}"/>')
-    parts.append(f'<clipPath id="mapframe"><rect x="{x0:.1f}" y="{y0:.1f}" width="{used_w:.1f}" height="{used_h:.1f}"/></clipPath>')
-    parts.append('<g clip-path="url(#mapframe)">')
-    for ring in _land_rings():
-        lons_r = [p[0] for p in ring]
-        lats_r = [p[1] for p in ring]
-        if max(lons_r) < minlon or min(lons_r) > maxlon or max(lats_r) < minlat or min(lats_r) > maxlat:
-            continue
-        clipped = _clip_poly(ring, minlon, minlat, maxlon, maxlat)
-        if len(clipped) < 3:
-            continue
-        seq = []
-        for lon, lat in clipped:
-            px, py = proj(lon, lat)
-            seq.append(f"{px:.1f},{py:.1f}")
-        parts.append(f'<polygon points="{" ".join(seq)}" fill="{land}" stroke="{coast}" stroke-width="0.6"/>')
-    return {"parts": parts, "proj": proj, "W": W, "H": H, "t": t, "x0": x0, "y0": y0,
-            "used_w": used_w, "used_h": used_h, "ox": ox, "oy": oy, "water": water,
-            "minlon": minlon, "maxlon": maxlon, "minlat": minlat, "maxlat": maxlat, "sx": sx}
-
-
-def _map_finish(ctx, note):
-    import math
-    t, parts = ctx["t"], ctx["parts"]
-    parts.append("</g>")
-    parts.extend(ctx.get("after") or [])
-    x0, y0, used_w, used_h, sx = ctx["x0"], ctx["y0"], ctx["used_w"], ctx["used_h"], ctx["sx"]
-    midlat = (ctx["minlat"] + ctx["maxlat"]) / 2
-    m_per_px = 6378137 * math.cos(math.radians(midlat)) / (used_w / sx) if used_w else 1
-    target = used_w * 0.22 * m_per_px
-    nice_m = 1
-    for cand in (1, 2, 5, 10, 20, 50, 100, 200, 500, 1000, 2000, 5000):
-        if cand * 1000 <= target:
-            nice_m = cand
-    bar_px = (nice_m * 1000) / m_per_px if m_per_px else 40
-    bx, by = x0 + 12, y0 + used_h - 18
-    parts.append(f'<rect x="{bx - 4:.1f}" y="{by - 18:.1f}" width="{bar_px + 12:.1f}" height="26" fill="{ctx["water"]}" fill-opacity="0.92"/>')
-    parts.append(f'<line x1="{bx:.1f}" y1="{by:.1f}" x2="{bx + bar_px:.1f}" y2="{by:.1f}" stroke="{t["ink"]}" stroke-width="2"/>')
-    unit = f"{nice_m} km" if nice_m < 1000 else f"{nice_m / 1000:g}k km"
-    parts.append(f'<text x="{bx:.1f}" y="{by - 8:.1f}" font-size="10" font-family="{MONO}" fill="{t["ink"]}">{esc(unit)}</text>')
-    nx, ny = x0 + used_w - 18, y0 + 22
-    parts.append(f'<line x1="{nx:.1f}" y1="{ny + 16:.1f}" x2="{nx:.1f}" y2="{ny - 10:.1f}" stroke="{t["ink"]}" stroke-width="1.2"/>')
-    parts.append(f'<polygon points="{nx:.1f},{ny - 16:.1f} {nx - 4:.1f},{ny - 6:.1f} {nx + 4:.1f},{ny - 6:.1f}" fill="{t["ink"]}"/>')
-    parts.append(f'<text x="{nx + 8:.1f}" y="{ny - 8:.1f}" font-size="10" font-family="{MONO}" fill="{t["ink"]}">N</text>')
-    parts.append(f'<text x="36" y="{ctx["H"] - 14}" font-size="10.5" font-family="{MONO}" fill="{t["soft"]}">{esc(note)} · Web Mercator</text>')
-    parts.append("</svg>")
-    return "\n".join(parts), ctx["W"], ctx["H"]
+        note.append(f"Source: {source}")
+    return map_close(m, len(points) or len(polys), " · ".join(note))

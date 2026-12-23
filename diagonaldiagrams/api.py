@@ -4,46 +4,33 @@
     verdict = dd.render("flow", spec={"nodes": [...], "edges": [...]}, out="out/flow.html")
     code, stdout, stderr = dd.run(["describe", "flow"])
 
-run() executes any command line exactly as the `diagonaldiagrams` command would and captures what
-it prints, so a caller (the MCP server, a notebook, another agent's tool) gets the same text without
-starting a process. tool_argv() turns an MCP-style tool call into that command line.
+run() runs any command line as the `diagonaldiagrams` command would and captures what it prints.
+tool_argv() turns an MCP tool call into that command line.
 """
 import contextlib
 import io
 import json
 import os
-import sys
 import tempfile
 
-from ._issues import _SPEC_KEYS
-from .charts.catalog import _CHART_BLURB
 from ._lazy import lazy
+from ._output import out_base
+from .args import COMMANDS
+from .errors import UsageError
 
 _mermaid_kind = lazy("diagonaldiagrams.mermaid", "_mermaid_kind")
-
-DIAGRAMS = set(_SPEC_KEYS) | {"iso"}
-OWN = {"bar", "line", "scatter", "geo"}  # data figures with their own command
-ROLE_FLAGS = ("x", "y", "group", "facet", "size", "label", "parent", "val", "a", "b", "lo", "hi")
 
 
 def run(argv):
     """Run one command in this process. Returns (exit code, stdout, stderr), as a subprocess would."""
     from .cli import cli
     out, err = io.StringIO(), io.StringIO()
-    saved = sys.argv
-    sys.argv = ["diagonaldiagrams", *[str(a) for a in argv]]
     code = 0
-    try:
-        with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
-            cli()
-    except SystemExit as e:
-        if isinstance(e.code, int):
+    with contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        try:
+            cli([str(a) for a in argv])
+        except SystemExit as e:
             code = e.code
-        elif e.code is not None:
-            code = 1
-            err.write(f"{e.code}\n")
-    finally:
-        sys.argv = saved
     return code, out.getvalue(), err.getvalue()
 
 
@@ -52,37 +39,41 @@ def flags(options):
     out = []
     for k, v in (options or {}).items():
         flag = "--" + str(k).lstrip("-").replace("_", "-")
-        if v is True:
-            out.append(flag)
-        elif v is False:
-            if k in ("grid", "markers"):
-                out.append("--no-" + k)
-        elif isinstance(v, list):
-            for item in v:
-                out += [flag, str(item)]
-        elif v is not None:
-            out += [flag, str(v)]
+        if v is True or v is False and k in ("grid", "markers"):
+            out.append(flag if v else "--no-" + k)
+        elif v is not None and v is not False:
+            for item in v if isinstance(v, list) else [v]:
+                if isinstance(item, (dict, list)):
+                    raise UsageError(f"the option {k} is a JSON {'object' if isinstance(item, dict) else 'list'}", "give it as text")
+                out.append(f"{flag}={item}")  # with =, so a value may start with a dash
     return out
 
 
-def source(a, out_path=None):
+def _path(a, *names):
+    path = next((a[n] for n in names if a.get(n) is not None), None)
+    if path == "-":  # the command line's stdin, which is the server's own here
+        raise UsageError("a path is needed, not -", "pass the text inline")
+    return path
+
+
+def source(a, base=None):
     """The input as a file. Inline input is written beside the output, so export can redraw it."""
-    if a.get("path") or a.get("target"):
-        return a.get("path") or a.get("target")
-    if a.get("scene") is not None:
-        body, ext = json.dumps({"version": 2, **a["scene"]}, indent=1), ".json"
-    elif a.get("spec") is not None:
-        body, ext = json.dumps(a["spec"], indent=1), ".json"
-    elif a.get("data") is not None:
+    given = [k for k in ("path", "spec", "scene", "data") if a.get(k) is not None]
+    if len(given) != 1:
+        raise UsageError(f"{' and '.join(given)} are given" if given else "no input is given", "pass one of: spec (a JSON object), data (text), path")
+    if given == ["path"]:
+        return _path(a, "path")
+    if given == ["data"]:
         body = str(a["data"])
         if a.get("type") == "mermaid" or _mermaid_kind(body):
             ext = ".mmd"
         else:
-            ext = ".geojson" if body.lstrip().startswith("{") else ".csv"
+            ext = (".geojson" if a.get("type") == "geo" else ".json") if body.lstrip().startswith(("{", "[")) else ".csv"
     else:
-        raise ValueError("pass spec or scene (JSON object), data (CSV text), or path")
-    if out_path:
-        dest = os.path.splitext(out_path)[0] + ".input" + ext
+        spec = a["spec"] if given == ["spec"] else {"version": 2, **a["scene"]}
+        body, ext = json.dumps(spec, indent=1), ".json"
+    if base:
+        dest = base + ".input" + ext
         os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
     else:
         fd, dest = tempfile.mkstemp(prefix="diagonaldiagrams-", suffix=ext)
@@ -93,80 +84,63 @@ def source(a, out_path=None):
 
 
 def tool_argv(name, a):
-    """The command line for an MCP tool call (describe, render, validate, audit, export, infer, apply, diff)."""
-    kind = str(a.get("type") or "")
-    if name == "diff":
-        return ["diff", a.get("old"), a.get("new")]
-    if name == "story":
-        return ["story", a.get("story"), "-o", a.get("out")]
-    if name == "apply":
-        ops = a.get("patch")
-        if isinstance(ops, str):
-            return ["apply", a.get("spec"), ops]
-        if not isinstance(ops, (list, dict)) or not isinstance(a.get("spec"), str):
-            raise ValueError("apply needs spec (a path) and patch (a list of operations or a path)")
-        dest = os.path.splitext(a["spec"])[0] + ".patch.json"  # beside the spec, like an inline style
-        with open(dest, "w", encoding="utf-8") as f:
-            json.dump(ops, f, indent=1)
-        return ["apply", a["spec"], dest]
+    """The command line for an MCP tool call. A mistake in the call raises UsageError."""
+    kind = a.get("type")
     if name == "describe":
-        return ["describe"] + ([kind] if kind else [])
+        return ["describe", "--", *([kind] if kind else [])]
+    if name == "diff":
+        return ["diff", "--", _path(a, "old"), _path(a, "new")]
+    if name == "story":
+        return ["story", "-o=" + a["out"], "--", _path(a, "story")]
     if name == "audit":
-        return ["audit", a.get("path") or a.get("target")]
+        return ["audit", "--", _path(a, "path")]
     if name == "infer":
-        return ["infer", source(a)]
+        return ["infer", "--", source(a)]
     if name == "export":
-        c = ["export", a.get("path") or a.get("target"), "--to", a.get("to") or "png"]
-        if a.get("layout"):
-            c += ["--layout", a["layout"]]
-        return c + (["-o", a["out"]] if a.get("out") else [])
+        return ["export", *flags({"to": a.get("to")}), *(["-o=" + a["out"]] if a.get("out") else []), "--", _path(a, "path")]
+    if name == "apply":
+        spec, patch = _path(a, "spec"), a["patch"]
+        if not os.path.isfile(spec):
+            raise UsageError(f"no file {spec}", "pass the path of the spec file to change")
+        if isinstance(patch, (list, dict)):
+            dest = os.path.splitext(spec)[0] + ".patch.json"  # beside the spec, like an inline style
+            with open(dest, "w", encoding="utf-8") as f:
+                json.dump(patch, f, indent=1)
+            patch = dest
+        return ["apply", "--", spec, patch]
     if name == "validate":
-        o = dict(a.get("options") or {})
-        target = source(a)
-        if kind in OWN or kind in _CHART_BLURB:
-            # bar names its columns cat/val, which validate reads as --x/--y; chart types read --val themselves
-            o.setdefault("x", o.pop("cat", None) or o.get("x"))
-            if kind == "bar":
-                o.setdefault("y", o.pop("val", None) or o.get("y"))
-            o = {k: v for k, v in o.items() if k in ROLE_FLAGS and v}
-            return ["validate", target, "--type", kind] + flags(o)
-        return ["validate", target] + (["--type", "iso"] if kind == "iso" else [])
-    if name == "render":
-        if not kind:
-            raise ValueError("render needs type")
-        out = a.get("out") or ""
-        if not out.endswith(".html"):
-            out = os.path.splitext(out)[0] + ".html" if out else "diagonaldiagrams-out.html"
-        target = source(a, out)
-        head = [kind] if (kind in DIAGRAMS or kind in OWN or kind == "mermaid") else ["chart", kind]
-        return head + [target, "-o", out] + flags(_style_files(a.get("options"), out))
-    raise ValueError(f"unknown tool {name}")
+        reads = {flag.lstrip("-").replace("-", "_") for names in COMMANDS["validate"][1] for flag in names.split()}
+        columns = {k: v for k, v in (a.get("options") or {}).items() if k in reads}  # the rest only changes how it's drawn
+        return ["validate", *([f"--type={kind}"] if kind else []), *flags(columns), "--", source(a)]
+    out = a.get("out") or "diagonaldiagrams-out.html"
+    base = out_base(out)
+    draw = [kind] if kind in COMMANDS and "-o" in COMMANDS[kind][1] and kind not in ("export", "apply", "story", "chart") else ["chart"]
+    return [*draw, *flags(_style_files(a.get("options"), base)), "-o=" + out, "--", *([kind] if draw == ["chart"] else []), source(a, base)]
 
 
-def _style_files(options, out):
+def _style_files(options, base):
     """An inline `style` option (a stylesheet object, or a list of them) written beside the output, so
     the command line gets the --style files it reads. Paths pass through."""
     options = dict(options or {})
     style = options.get("style")
-    if style is None or isinstance(style, str):
+    if style is None:
         return options
-    paths = []
-    for k, sheet in enumerate(style if isinstance(style, list) else [style]):
-        if isinstance(sheet, str):
-            paths.append(sheet)
-            continue
-        dest = os.path.splitext(out)[0] + (f".style{k + 1}.json" if isinstance(style, list) else ".style.json")
-        os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
-        with open(dest, "w", encoding="utf-8") as f:
-            json.dump(sheet, f, indent=1)
-        paths.append(dest)
-    options["style"] = paths
+    many = isinstance(style, list)
+    options["style"] = []
+    for k, sheet in enumerate(style if many else [style]):
+        if isinstance(sheet, dict):
+            dest = base + (f".style{k + 1}.json" if many else ".style.json")
+            os.makedirs(os.path.dirname(os.path.abspath(dest)), exist_ok=True)
+            with open(dest, "w", encoding="utf-8") as f:
+                json.dump(sheet, f, indent=1)
+            sheet = dest
+        options["style"].append(sheet)
     return options
 
 
 def render(kind, spec=None, data=None, path=None, out="diagonaldiagrams-out.html", scene=None, **options):
     """Validate, draw and audit one figure. Returns the verdict the command line prints, as a dict:
-    ok, svg, html, receipt, layout, errors, warnings.
+    ok, svg, layout, errors, warnings. The page and the receipt are beside the svg (.html, .graph.json).
 
     kind: flow, arch, seq, schema, iso, mermaid, bar, line, scatter, geo, or any `chart` kind.
     spec: a JSON-like dict; scene: a v2 scene dict whose preset is kind; data: CSV,
@@ -175,10 +149,7 @@ def render(kind, spec=None, data=None, path=None, out="diagonaldiagrams-out.html
     argv = tool_argv("render", {"type": kind, "spec": spec, "scene": scene, "data": data, "path": path, "out": out,
                                 "options": options})
     code, stdout, stderr = run(argv)
-    for line in reversed(stdout.strip().splitlines()):
-        if line.startswith("{"):
-            try:
-                return json.loads(line)
-            except ValueError:
-                break
-    return {"ok": False, "errors": [{"msg": (stdout + stderr).strip()[-2000:] or f"exit {code}"}]}
+    try:
+        return json.loads(stdout.strip().splitlines()[-1])
+    except (ValueError, IndexError):
+        return {"ok": False, "errors": [{"msg": (stdout + stderr).strip()[-2000:] or f"exit {code}"}]}

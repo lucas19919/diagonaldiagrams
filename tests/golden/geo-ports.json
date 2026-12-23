@@ -12,11 +12,9 @@
   "calls_k"
  ],
  "exit": 0,
- "html_sha256": "21ae329db7bc0c03b6252ed857a61cfcd4364df1cf88f60fe38c63b5622b4ed8",
+ "html_sha256": "3b0f089b7ebe0947f017f028e329e5676c50c6166e375362d00bb7378bd28bbd",
  "receipt": {
-  "caption": "Locations. Dot size follows the value column when one is set.",
   "cmd": "geo",
-  "figure": "Fig. 1",
   "grid": true,
   "highlights": [],
   "label": "port",
@@ -28,7 +26,7 @@
   "src": "show_ports.csv",
   "subtitle": "",
   "theme": "editorial",
-  "title": "Map",
+  "title": "",
   "val": "calls_k"
  },
  "verdict": {

@@ -18,7 +18,6 @@ DIAMOND = ("top-left", "top-right", "bottom-right", "bottom-left")
 SIDES = {"rect": RECT, "diamond": DIAMOND}
 GENERIC = {"diamond": {"top": ("top-left", "top-right"), "right": ("top-right", "bottom-right"),
                        "bottom": ("bottom-right", "bottom-left"), "left": ("bottom-left", "top-left")}}
-ALL = RECT + DIAMOND
 
 
 def _num(v):

@@ -1,0 +1,40 @@
+{
+ "argv": [
+  "chart",
+  "columns3d",
+  "tests/golden/inputs/charts/columns3d.csv",
+  "--title",
+  "columns3d"
+ ],
+ "exit": 0,
+ "html_sha256": "fdbaea89c34bb1c8058b357d06f13d501871a91df554177937a37709e245f5a5",
+ "receipt": {
+  "a": null,
+  "b": null,
+  "budget": true,
+  "cmd": "chart",
+  "grid": true,
+  "group": null,
+  "hi": null,
+  "highlights": [],
+  "kind": "columns3d",
+  "label": null,
+  "lo": null,
+  "markers": true,
+  "parent": null,
+  "receipt": 2,
+  "size": null,
+  "source": "",
+  "src": "columns3d.csv",
+  "subtitle": "",
+  "theme": "editorial",
+  "title": "columns3d",
+  "val": null,
+  "x": null,
+  "y": null
+ },
+ "verdict": {
+  "items": 6,
+  "ok": true
+ }
+}

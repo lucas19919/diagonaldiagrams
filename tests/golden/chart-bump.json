@@ -7,7 +7,7 @@
   "bump"
  ],
  "exit": 0,
- "html_sha256": "920e7d2e0148f36adfe8fc5102723497044a7f1f5ff05b2f360921a63b536e2b",
+ "html_sha256": "319d40371bb9ce2db94bb8d776c55734da6e94d1be1199e5af1a981a66d8683e",
  "receipt": {
   "a": null,
   "b": null,
@@ -34,7 +34,7 @@
   "y": null
  },
  "verdict": {
-  "items": 2,
+  "items": 4,
   "ok": true
  }
 }

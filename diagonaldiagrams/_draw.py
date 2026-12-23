@@ -1,6 +1,8 @@
 """SVG building blocks: markers, boxes, diamonds, ports, arrow routing, frames, labels, ticks, icons."""
-from ._text import _wrap, esc
+from ._text import _text_w, _wrap, _wrap_px, esc
 from ._theme import FONT, MONO, SERIF
+from .geom import slots
+from .route.labels import label_box, pill_width
 
 
 def render_pincallout(t, px, py, text, above=True, top=None, rx=3):
@@ -20,17 +22,17 @@ def render_pincallout(t, px, py, text, above=True, top=None, rx=3):
     return "\n".join(s)
 
 
-def figure_heading(t, title, subtitle, x=28):
-    """Title and subtitle drawn on the figure. Returns (svg bits, block height)."""
+def figure_heading(t, title, subtitle, x=28, width=760):
+    """Title and subtitle drawn on the figure, wrapped to its width. Returns (svg bits, block height)."""
     bits, y = [], 8
-    if title:
-        y += 18
+    for i, s in enumerate(_wrap_px(title, width - 2 * x, 18, True) if title else ()):
+        y += 22 if i else 18
         bits.append(
-            f'<text x="{x}" y="{y}" font-size="18" font-weight="600" font-family="{FONT}" fill="{t["ink"]}">{esc(title)}</text>')
-    if subtitle:
-        y += 18
+            f'<text x="{x}" y="{y}" font-size="18" font-weight="600" font-family="{FONT}" fill="{t["ink"]}">{esc(s)}</text>')
+    for i, s in enumerate(_wrap_px(subtitle, width - 2 * x, 13) if subtitle else ()):
+        y += 17 if i else 18
         bits.append(
-            f'<text x="{x}" y="{y}" font-size="13" font-family="{FONT}" fill="{t["muted"]}">{esc(subtitle)}</text>')
+            f'<text x="{x}" y="{y}" font-size="13" font-family="{FONT}" fill="{t["muted"]}">{esc(s)}</text>')
     return bits, ((y + 16) if bits else 8)
 
 
@@ -43,27 +45,12 @@ def markers(t):
     return "<defs>" + one("a", t["muted"]) + one("aa", t["accent"]) + one("al", t["link"]) + one("ar", t["soft"]) + "</defs>"
 
 
-def elbow(x1, y1, x2, y2, r=8):
-    """Rounded orthogonal path between (x1,y1)->(x2,y2)."""
-    if x1 == x2 or y1 == y2:
-        return f"M{x1},{y1} L{x2},{y2}"
-    mx = x2 if abs(x2 - x1) < 60 else (x1 + x2) / 2
-    # horizontal then vertical with rounded corner
-    sx = 1 if x2 > mx else -1
-    sy = 1 if y2 > y1 else -1
-    return (f"M{x1},{y1} L{mx - sx*r},{y1} Q{mx},{y1} {mx},{y1 + sy*r} L{mx},{y2 - sy*r} "
-            f"Q{mx},{y2} {mx + sx*r},{y2} L{x2},{y2}")
-
-
 def axis_ticks(vmin, vmax, n=5):
     """Nice ticks with one spare step above vmax so a bar and its label stay inside the plot."""
     ticks = nice_ticks(vmin, vmax, n=n)
-    if len(ticks) < 2:
-        step = (vmax - vmin) or 1
-        return [round(vmin, 10), round(vmin + step, 10)]
-    if vmax >= ticks[-1] - 1e-9:
-        step = ticks[-1] - ticks[-2] or 1
-        ticks = list(ticks) + [round(ticks[-1] + step, 10)]
+    step = ticks[-1] - ticks[-2]
+    if vmax >= ticks[-1] - step * 1e-6:
+        ticks.append(float(f"{ticks[-1] + step:.12g}"))
     return ticks
 
 
@@ -131,27 +118,9 @@ def port_on(cx, cy, node, side, along=0.0):
     return cx + vx * hw + tx * along, cy + vy * hh + ty * along
 
 
-def node_port(cx, cy, node, tx, ty):
-    """Center of the side facing (tx, ty). Diamond vertices and box edge-centers, never the node interior."""
-    side = node_side(cx, cy, node, tx, ty)
-    x, y = port_on(cx, cy, node, side, 0.0)
-    return x, y, side
-
-
-def _slots(n, lo, hi):
-    """n positions inside [lo, hi], centered, at most 22px apart."""
-    if n <= 1:
-        return [(lo + hi) / 2.0]
-    span = hi - lo
-    gap = min(22.0, span / (n - 1))
-    width = gap * (n - 1)
-    start = (lo + hi) / 2.0 - width / 2.0
-    return [start + i * gap for i in range(n)]
-
-
-def assign_ports(pos, edges, layered=False, fixed=None, trunk=False):
+def assign_ports(pos, edges, fixed=None):
     """Spread arrows along a side. Outgoing and incoming on the same side get opposite halves,
-    so a return arrow does not leave from the pixel it arrived on."""
+    so a return arrow does not leave from the pixel it arrived on. fixed: {edge index: its two sides}."""
     sides = []
     buckets = {}
     for i, e in enumerate(edges):
@@ -162,9 +131,6 @@ def assign_ports(pos, edges, layered=False, fixed=None, trunk=False):
         x2, y2, n2 = pos[e["to"]]
         if fixed and i in fixed:
             s1, s2 = fixed[i]
-        elif layered and abs(y2 - y1) > 1:
-            # between rows: out the bottom, sideways in the gap, in the top. Never along a row.
-            s1, s2 = ("s", "n") if y2 > y1 else ("n", "s")
         else:
             s1 = node_side(x1, y1, n1, x2, y2)
             s2 = node_side(x2, y2, n2, x1, y1)
@@ -183,30 +149,17 @@ def assign_ports(pos, edges, layered=False, fixed=None, trunk=False):
         ins = sorted((it for it in items if it[1] == "in"), key=lambda t: t[2])
         if sh == "diamond" and len(items) > 1:
             ordered = outs + ins
-            for (ei, role, _), v in zip(ordered, _slots(len(ordered), -10.0, 10.0)):
+            for (ei, role, _), v in zip(ordered, slots(len(ordered), -10.0, 10.0)):
                 along[(ei, role)] = v
-            continue
-        if trunk and sh == "box" and side in ("n", "s") and len(items) >= 2 and len({it[1] for it in items}) == 1:
-            for ei, role, _ in items:  # one port: the arrows split (or merge) in the gap, like a tree
-                along[(ei, role)] = 0.0
-            continue
-        if layered and len(items) == 1 and side in ("n", "s") and lim >= 8:
-            # A lone port leans toward the far end of its arrow, so an exit and an entry
-            # stacked in one column never land on the same x and read as one line.
-            ei, role, _ = items[0]
-            other = edges[ei]["to"] if role == "out" else edges[ei]["from"]
-            dx = pos[other][0] - pos[nid][0]
-            lean = 0.0 if abs(dx) < 1 else (12.0 if dx > 0 else -12.0)
-            along[(ei, role)] = -lean if side == "s" else lean
             continue
         if outs and ins and lim >= 8:
-            for (ei, role, _), v in zip(outs, _slots(len(outs), -lim, -6.0)):
+            for (ei, role, _), v in zip(outs, slots(len(outs), -lim, -6.0)):
                 along[(ei, role)] = v
-            for (ei, role, _), v in zip(ins, _slots(len(ins), 6.0, lim)):
+            for (ei, role, _), v in zip(ins, slots(len(ins), 6.0, lim)):
                 along[(ei, role)] = v
         else:
             group = outs + ins
-            vals = [0.0] * len(group) if lim < 1 else _slots(len(group), -lim, lim)
+            vals = [0.0] * len(group) if lim < 1 else slots(len(group), -lim, lim)
             for (ei, role, _), v in zip(group, vals):
                 along[(ei, role)] = v
     out = {}
@@ -262,10 +215,9 @@ def _round_poly(pts, r=8):
     return " ".join(d)
 
 
-def route_edge(x1, y1, side1, x2, y2, side2, r=8, stub=16, nudge=0, track=0):
+def route_edge(x1, y1, side1, x2, y2, side2, stub=16):
     """Leave one side-center, arrive at the other. Returns path, label x/y, label-is-vertical,
-    and the corner points. nudge shifts a sideways corridor so a return arrow does not sit on
-    the outbound one."""
+    and the corner points."""
     vx, vy = _SIDE[side1]
     ux, uy = _SIDE[side2]
     ax, ay = x1 + vx * stub, y1 + vy * stub
@@ -280,12 +232,12 @@ def route_edge(x1, y1, side1, x2, y2, side2, r=8, stub=16, nudge=0, track=0):
             pts += [(mx, ay), (mx, by)]
         elif abs(ay - by) >= 0.5:
             lo, hi = sorted((ax, bx))
-            mx = min(max((ax + bx) / 2.0 + nudge, lo + 8), hi - 8)
+            mx = min(max((ax + bx) / 2.0, lo + 8), hi - 8)
             pts += [(mx, ay), (mx, by)]
         pts.append((bx, by))
     elif (not leave_h) and (not enter_h):
         if abs(ax - bx) >= 0.5:
-            my = (ay + by) / 2.0 + track  # track: its own height in a shared gap
+            my = (ay + by) / 2.0
             pts += [(ax, my), (bx, my)]
         pts.append((bx, by))
     elif leave_h and not enter_h:
@@ -300,7 +252,7 @@ def route_edge(x1, y1, side1, x2, y2, side2, r=8, stub=16, nudge=0, track=0):
             best = length
             mx, my = (px + qx) / 2.0, (py + qy) / 2.0
             vert = abs(qy - py) > abs(qx - px)
-    return _round_poly(pts, r), mx, my, vert, pts
+    return _round_poly(pts), mx, my, vert, pts
 
 
 def corner_rx(corners):
@@ -308,11 +260,13 @@ def corner_rx(corners):
 
 
 def _groups_of(spec, ids):
-    """Groups from spec["groups"] ({id, name, nodes}, or members for nodes) and from each node's "group" field."""
+    """Groups from spec["groups"] ({id, name, nodes, parent}, or members for nodes) and from each node's
+    "group" field, a group before the ones inside it. members: the nodes it lists; all: those and the
+    ones its inner groups hold. A group that holds no node, itself or through others, is left out."""
     out, seen = [], {}
     for g in spec.get("groups") or []:
         if isinstance(g, dict) and g.get("id") is not None:
-            seen[g["id"]] = {"id": g["id"], "name": g.get("name", g["id"]), "tag": g.get("tag", ""),
+            seen[g["id"]] = {"id": g["id"], "name": g.get("name", g["id"]), "tag": g.get("tag", ""), "parent": g.get("parent"),
                              "members": [m for m in g.get("nodes") or g.get("members") or [] if m in ids]}
             out.append(seen[g["id"]])
     for n in spec.get("nodes") or []:
@@ -320,33 +274,28 @@ def _groups_of(spec, ids):
         if gid is None:
             continue
         if gid not in seen:
-            seen[gid] = {"id": gid, "name": str(gid), "tag": "", "members": []}
+            seen[gid] = {"id": gid, "name": str(gid), "tag": "", "parent": None, "members": []}
             out.append(seen[gid])
         if n.get("id") in ids and n["id"] not in seen[gid]["members"]:
             seen[gid]["members"].append(n["id"])
-    return [g for g in out if g["members"]]
-
-
-GROUP_PAD, GROUP_HEAD = 16, 24
+    depth = {}
+    for g in out:
+        g["all"] = list(g["members"])
+    for g in out:
+        up, k = seen.get(g["parent"]), 0
+        g["parent"] = up["id"] if up else None
+        while up is not None and k < len(out):
+            up["all"] += [m for m in g["members"] if m not in up["all"]]
+            up, k = seen.get(up["parent"]), k + 1
+        if k == len(out):  # parents in a circle, which validation reports
+            g["parent"], k = None, 0
+        depth[g["id"]] = k
+    return sorted((g for g in out if g["all"]), key=lambda g: depth[g["id"]])
 
 
 def _seg_boxes(pts):
     return [(min(p[0], q[0]) - 1, min(p[1], q[1]) - 1, max(p[0], q[0]) + 1, max(p[1], q[1]) + 1)
             for p, q in zip(pts or [], (pts or [])[1:])]
-
-
-def _frame_box(g, pos):
-    """The frame around a group's members, as (x0, y0, x1, y1), or None if none is placed."""
-    boxes = []
-    for m in g["members"]:
-        if m in pos:
-            cx, cy, n = pos[m]
-            sh, hw, hh = _node_box(n)
-            boxes.append((cx - hw, cy - hh, cx + hw, cy + hh))
-    if not boxes:
-        return None
-    return (min(b[0] for b in boxes) - GROUP_PAD, min(b[1] for b in boxes) - GROUP_HEAD,
-            max(b[2] for b in boxes) + GROUP_PAD, max(b[3] for b in boxes) + GROUP_PAD - 4)
 
 
 BOX_W, BOX_H = 160, 56
@@ -400,11 +349,6 @@ def _box_text(name, sub, room, label, subst):
     return nl, sl, lab, sb
 
 
-def _box_lines(name, sub="", w=BOX_W, st=None):
-    nl, sl, _, _ = box_text(name, sub, w, st)
-    return ["".join(t for t, _ in line) for line in nl], ["".join(t for t, _ in line) for line in sl]
-
-
 # Line glyphs on a 16x16 grid, drawn with the box's stroke. Generic shapes, no brand marks.
 ICONS = {
     "user": "M8 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM2.5 14c.8-2.8 3-4 5.5-4s4.7 1.2 5.5 4",
@@ -446,89 +390,71 @@ def diamond_text(name, st=None, room=100):
     return lines, lab
 
 
-def _diamond_lines(name, st=None):
-    return ["".join(t for t, _ in line) for line in diamond_text(name, st)[0]]
-
-
 def _diamond_h(name, st=None, room=100):
     """64 for one line, and four thirds of a line's pitch more for each line after (84, 104, ...)."""
     lines, lab = diamond_text(name, st, room)
     return round(64 * lab["font-size"] / 12) + (len(lines) - 1) * lab["pitch"] * 4 / 3
 
 
-def _pill_w(text):
-    return max(40, int(len(text) * 6.4 + 12))
-
-
 def arrow_label(t, mx, ay, text, vertical=False, flip=False):
     """Label sitting off the shaft, on the paper, so it does not cut the arrow.
     flip puts it on the other side: left of a vertical shaft, below a horizontal one."""
-    x0, y0, _, _ = _label_box(mx, ay, text, vertical, flip)
-    w = _pill_w(text)
+    x0, y0, _, _ = label_box(mx, ay, text, vertical, flip)
+    w = pill_width(text)
     return (f'<rect x="{x0}" y="{y0}" width="{w}" height="16" rx="2" fill="{t["paper"]}"/>'
             f'<text x="{x0 + w / 2}" y="{y0 + 12}" font-size="10" font-family="{MONO}" fill="{t["muted"]}" text-anchor="middle">{esc(text)}</text>')
 
 
-def _label_box(mx, ay, text, vertical=False, flip=False):
-    w = _pill_w(text)
-    if vertical:
-        x0 = mx - 8 - w if flip else mx + 8
-        return (x0, ay - 9, x0 + w, ay + 7)
-    y0 = ay + 8 if flip else ay - 24
-    return (mx - w / 2, y0, mx + w / 2, y0 + 16)
-
-
-
 def nice_ticks(vmin, vmax, n=5):
-    """Pretty tick positions (Heckbert nice numbers)."""
+    """Round tick positions covering vmin to vmax, about n steps apart (Heckbert's nice numbers)."""
     import math
-    if vmin == vmax:
-        vmax = vmin + 1
-    span = vmax - vmin
-    step0 = span / n
-    mag = 10 ** math.floor(math.log10(step0))
-    for m in (1, 2, 2.5, 5, 10):
-        if step0 / mag <= m:
-            step = m * mag
-            break
-    lo = math.floor(vmin / step) * step
-    ticks, v = [], lo
-    while v <= vmax + 1e-9 and len(ticks) < 12:
-        ticks.append(round(v, 10))
-        v += step
-    if ticks and ticks[-1] < vmax - 1e-9 and len(ticks) < 12:
-        ticks.append(round(ticks[-1] + step, 10))  # axis must cover the data
-    return ticks
+    if not vmax > vmin:
+        vmax = vmin + (abs(vmin) or 1)
+    step0 = (vmax - vmin) / n
+    mag = 10.0 ** math.floor(math.log10(step0))
+    step = next((m * mag for m in (1, 2, 2.5, 5) if step0 <= m * mag * (1 + 1e-9)), 10 * mag)
+    lo, hi = math.floor(vmin / step + 1e-6), math.ceil(vmax / step - 1e-6)
+    return [float(f"{k * step:.12g}") for k in range(lo, max(hi, lo + 1) + 1)]
 
 
 def fmt_value(v):
-    """One value as a reader says it: 1,816, 20k, 12.5k, 3.4M. Ticks keep fmt_tick, which never rounds."""
+    """One value as a reader says it, to three figures: 1,816, 20k, 12.5k, 3.4M. Axes use tick_labels."""
     if abs(v) >= 9999.5:
         for div, unit in ((1e3, "k"), (1e6, "M"), (1e9, "B")):
             txt = f"{v / div:.3g}"
             if "e" not in txt and abs(float(txt)) < 1000:
                 return txt + unit
-        return f"{v / 1e9:,.0f}B"
+        return f"{v / 1e9:,.0f}B" if abs(v) < 1e15 else f"{v:.3g}"
     return f"{v:,.0f}" if abs(v) >= 100 or v == int(v) else f"{v:.3g}"
 
 
-def fmt_tick(v):
-    if v == int(v) and abs(v) < 10000:
-        return str(int(v))
-    if abs(v) >= 1000:
-        return f"{v/1000:g}k"
-    return f"{v:g}"
+def stacked(names, slot, size):
+    """Category names in up to 3 lines each, to stand upright in slots this wide, or None when a word is too
+    wide for one or a name needs more lines: then they have to be turned."""
+    room = slot * 0.92
+    if any(_text_w(w, size) > room for s in names for w in s.split()):
+        return None
+    lines = [_wrap_px(s, room, size, max_lines=9) or [""] for s in names]
+    return lines if max(map(len, lines)) <= 3 else None
 
 
 def tick_labels(ticks, unit=""):
-    """An axis's tick labels in one style: every one past 1,000 in thousands once the axis reaches
-    10,000 (5k, 10k, 15k, not 5000, 10k), commas below that (2,500), and a % on each when the unit is a percent."""
-    big = max((abs(v) for v in ticks), default=0) >= 10000
-    out = []
-    for v in ticks:
-        if big and abs(v) >= 1000:
-            s = f"{v / 1000:g}k"
-        else:
-            s = f"{int(v):,}" if v == int(v) else fmt_tick(v)
-        out.append(s + "%" if unit == "%" else s)
-    return out
+    """An axis's tick labels in one style: 2,500 up to 10,000, then 5k, 10k, then 0.5M, 1M, and a % on each
+    when the unit is a percent. An axis too narrow for its size (1,766,400,100 to 1,766,400,500) is written
+    out in full, so no two ticks read the same."""
+    top = max((abs(v) for v in ticks), default=0)
+    size, suffix = next(((s, u) for s, u, at in ((1e9, "B", 1e9), (1e6, "M", 1e6), (1e3, "k", 1e4))
+                         if at <= top < 1e13), (1, ""))
+
+    def write(v):
+        if not 1e-4 <= top < 1e15:
+            return f"{v:.6g}"
+        if suffix and abs(v) < 1000 and v == int(v):
+            return f"{v:g}"
+        s = f"{v / size:,.{3 if suffix else 10}f}".rstrip("0").rstrip(".")
+        return s + suffix
+    out = [write(v) for v in ticks]
+    if len(set(out)) < len(set(ticks)):
+        size, suffix = 1, ""
+        out = [write(v) for v in ticks]
+    return [s + "%" if unit == "%" else s for s in out]

@@ -58,8 +58,9 @@ def from_v1(spec, kind=None):
     if kind in ("flow", "arch"):
         nodes, edges = _items(rest, "nodes"), rest.pop("edges", None)
         rest.pop("nodes", None)
-        if kind == "arch" and nodes is not None:
-            nodes = [dict(n, layer=n.get("layer", 0)) if isinstance(n, dict) else n for n in nodes]
+        # with no layer given at all, the arrows decide the rows
+        if kind == "arch" and nodes is not None and any(isinstance(n, dict) and ("layer" in n or "rank" in n) for n in nodes):
+            nodes = [dict(n, layer=n.get("layer", n.get("rank", 0))) if isinstance(n, dict) else n for n in nodes]
             rows = {}
             for n in nodes:
                 if isinstance(n, dict) and "id" in n:
@@ -154,8 +155,16 @@ def to_v1(scene):
                 warn.append(_not_drawn(f"the figure's '{key}'", key))
             spec[key] = getattr(scene, key)
     if scene.layout not in (None, LAYOUTS[kind]):
-        warn.append(_not_drawn(f"the layout {scene.layout!r} (the {kind} preset lays out its own way until P4)", "layout"))
+        warn.append(_not_drawn(f"the layout {scene.layout!r} (the {kind} preset lays out its own way)", "layout"))
         spec["layout"] = scene.layout
+    if scene.direction is not None:
+        if kind not in ("flow", "arch"):
+            warn.append(_not_drawn(f"the direction (a {kind} has its own)", "direction"))
+        spec["direction"] = scene.direction
+    if scene.view is not None:
+        if kind not in ("flow", "arch"):
+            warn.append(_not_drawn(f"the view (a {kind} is flat)", "view"))
+        spec["view"] = scene.view
     if scene.legend != "auto":
         warn.append(_not_drawn("the legend setting", "legend"))
         spec["legend"] = scene.legend
@@ -284,6 +293,10 @@ def _v1_edges(edges):
                 d[key.rstrip("_")] = getattr(e, key)
         if e.order is not None:
             d["order"] = e.order
+        if e.arrow != "end":
+            d["arrow"] = e.arrow
+        if e.hidden:
+            d["hidden"] = True
         _scene_only(d, e, ("labels", "classes", "data", "style", "router", "route"))
         d.update(e.extra)
         out.append(d)

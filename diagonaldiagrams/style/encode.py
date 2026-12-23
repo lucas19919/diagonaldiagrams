@@ -20,7 +20,7 @@ SCHEMES = {
     "greens": ["#f7fcf5", "#c7e9c0", "#74c476", "#238b45", "#00441b"],
     "greys": ["#f7f7f7", "#cccccc", "#969696", "#525252", "#252525"],
 }
-COLOR_PROPS = {"fill", "stroke", "color", "background", "icon-color", "glow"}
+COLOR_PROPS = {"fill", "stroke", "color", "background", "glow"}
 
 
 def _number(v):

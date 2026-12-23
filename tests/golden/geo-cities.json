@@ -14,11 +14,9 @@
   "Cities"
  ],
  "exit": 0,
- "html_sha256": "d2d535dc6d615b36bf1d037c8aab9cd6610b953dfeae3bc0eb7e629142eaa494",
+ "html_sha256": "7063850b27151c3c0810f2d36560b551cc3587e483c94cc1101214b0183e8041",
  "receipt": {
-  "caption": "Locations. Dot size follows the value column when one is set.",
   "cmd": "geo",
-  "figure": "Fig. 1",
   "grid": true,
   "highlights": [],
   "label": "city",

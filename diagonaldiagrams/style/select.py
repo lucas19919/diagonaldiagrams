@@ -1,12 +1,12 @@
 """Selectors: which elements a rule applies to.
 
-    node                     a type: figure, node, edge, group, chart, mark, axis, legend, annotation, *
+    node                     a type: figure, node, edge, group, legend, annotation, *
     #api  .db                an id, a class
     [team]  [team=pay]  [team!=pay]  [proto^=http]  [p99>200]  [p99<50]
                              attributes resolve against the element's fields, then its data
     group#core node          descendant (any depth)      group#core > node   child
     :focal :source :sink :first-child :last-child :nth-child(2) :not(.db)
-    ::label ::sub ::tag ::icon ::title ::header ::marker-end ::marker-start
+    ::label ::sub ::tag ::title ::header ::caption ::eyebrow
 
 Positions (:first-child, :last-child, :nth-child) count among siblings of the same type, as CSS's
 :first-of-type does: a group's nodes and its sub-groups are separate lists in a scene.
@@ -19,9 +19,9 @@ import re
 
 from ..errors import SpecError
 
-TYPES = ("figure", "node", "edge", "group", "chart", "mark", "axis", "legend", "annotation", "*")
+TYPES = ("figure", "node", "edge", "group", "legend", "annotation", "*")
 PSEUDO_CLASSES = ("focal", "source", "sink", "first-child", "last-child", "nth-child", "not")
-PSEUDO_ELEMENTS = ("label", "sub", "tag", "icon", "title", "header", "marker-end", "marker-start", "caption", "eyebrow")
+PSEUDO_ELEMENTS = ("label", "sub", "tag", "title", "header", "caption", "eyebrow")
 _TOKEN = re.compile(r"""
     (?P<ws>\s*>\s*|\s+)                       # a combinator
   | (?P<pe>::[\w-]+)                          # a pseudo-element

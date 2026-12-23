@@ -7,7 +7,7 @@
   "treemap"
  ],
  "exit": 0,
- "html_sha256": "a15348a425c063aa3e126f0d4284e6918e29174a6d7eddad8583c20be5b3b293",
+ "html_sha256": "82fc30c99d2a6341cc1187898ffbcabfdc41f57a68d133305a952071942470b5",
  "receipt": {
   "a": null,
   "b": null,
@@ -34,7 +34,13 @@
   "y": null
  },
  "verdict": {
-  "items": 4,
-  "ok": true
+  "items": 2,
+  "ok": true,
+  "warnings": [
+   {
+    "fix": "leave its val blank, or add the rest as a leaf",
+    "msg": "A says 3 but what is in it adds up to 2, which is drawn"
+   }
+  ]
  }
 }

@@ -33,6 +33,9 @@
     "edge:focal": {
       "stroke": "accent"
     },
+    "edge[async]": {
+      "stroke-dasharray": "5 4"
+    },
     "edge::label": {
       "font-family": "font",
       "font-size": 11,

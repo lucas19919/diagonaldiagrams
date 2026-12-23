@@ -36,6 +36,12 @@
       "font-weight": 600,
       "color": "ink"
     },
+    "node::tag": {
+      "font-family": "font-mono",
+      "font-size": 9,
+      "color": "muted",
+      "text-transform": "uppercase"
+    },
     "node::sub": {
       "font-family": "font-mono",
       "font-size": 9,

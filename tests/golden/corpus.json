@@ -313,6 +313,69 @@
   ]
  },
  {
+  "name": "iso-view-checkout",
+  "argv": [
+   "arch",
+   "examples/checkout_groups.json",
+   "--view",
+   "iso"
+  ],
+  "tags": [
+   "example"
+  ]
+ },
+ {
+  "name": "iso-view-deploy",
+  "argv": [
+   "flow",
+   "examples/flow_decision.json",
+   "--view",
+   "iso",
+   "--theme",
+   "blueprint"
+  ],
+  "tags": [
+   "example"
+  ]
+ },
+ {
+  "name": "iso-view-load",
+  "argv": [
+   "arch",
+   "examples/load.json"
+  ],
+  "tags": [
+   "example"
+  ]
+ },
+ {
+  "name": "mmd-order-states",
+  "argv": [
+   "mermaid",
+   "examples/order_states.mmd",
+   "--theme",
+   "sand"
+  ],
+  "tags": [
+   "example"
+  ]
+ },
+ {
+  "name": "mmd-launch",
+  "argv": [
+   "mermaid",
+   "examples/launch.mmd",
+   "--theme",
+   "violet",
+   "--palette",
+   "vivid"
+  ],
+  "tags": [
+   "example",
+   "mindmap"
+  ]
+ },
+ {
   "name": "bar-latency",
   "argv": [
    "bar",
@@ -521,7 +584,7 @@
   "name": "site-bench-tools",
   "argv": [
    "line",
-   "docs/data/bench_tools.csv",
+   "docs/data/bench_tools_0.8.csv",
    "--x",
    "steps",
    "--y",
@@ -549,19 +612,6 @@
    "tests/golden/inputs/charts/bubble.csv",
    "--title",
    "bubble"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-beeswarm",
-  "argv": [
-   "chart",
-   "beeswarm",
-   "tests/golden/inputs/charts/beeswarm.csv",
-   "--title",
-   "beeswarm"
   ],
   "tags": [
    "chart"
@@ -601,19 +651,6 @@
    "tests/golden/inputs/charts/bump.csv",
    "--title",
    "bump"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-ridgeline",
-  "argv": [
-   "chart",
-   "ridgeline",
-   "tests/golden/inputs/charts/ridgeline.csv",
-   "--title",
-   "ridgeline"
   ],
   "tags": [
    "chart"
@@ -724,32 +761,6 @@
   ]
  },
  {
-  "name": "chart-donut",
-  "argv": [
-   "chart",
-   "donut",
-   "tests/golden/inputs/charts/donut.csv",
-   "--title",
-   "donut"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-waffle",
-  "argv": [
-   "chart",
-   "waffle",
-   "tests/golden/inputs/charts/waffle.csv",
-   "--title",
-   "waffle"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
   "name": "chart-treemap",
   "argv": [
    "chart",
@@ -757,32 +768,6 @@
    "tests/golden/inputs/charts/treemap.csv",
    "--title",
    "treemap"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-icicle",
-  "argv": [
-   "chart",
-   "icicle",
-   "tests/golden/inputs/charts/icicle.csv",
-   "--title",
-   "icicle"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-sunburst",
-  "argv": [
-   "chart",
-   "sunburst",
-   "tests/golden/inputs/charts/sunburst.csv",
-   "--title",
-   "sunburst"
   ],
   "tags": [
    "chart"
@@ -822,19 +807,6 @@
    "tests/golden/inputs/charts/radar.csv",
    "--title",
    "radar"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-polar",
-  "argv": [
-   "chart",
-   "polar",
-   "tests/golden/inputs/charts/polar.csv",
-   "--title",
-   "polar"
   ],
   "tags": [
    "chart"
@@ -893,19 +865,6 @@
   ]
  },
  {
-  "name": "chart-volcano",
-  "argv": [
-   "chart",
-   "volcano",
-   "tests/golden/inputs/charts/volcano.csv",
-   "--title",
-   "volcano"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
   "name": "chart-sankey",
   "argv": [
    "chart",
@@ -913,19 +872,6 @@
    "tests/golden/inputs/charts/sankey.csv",
    "--title",
    "sankey"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-stream",
-  "argv": [
-   "chart",
-   "stream",
-   "tests/golden/inputs/charts/stream.csv",
-   "--title",
-   "stream"
   ],
   "tags": [
    "chart"
@@ -971,26 +917,65 @@
   ]
  },
  {
-  "name": "chart-contour",
+  "name": "chart-columns3d",
   "argv": [
    "chart",
-   "contour",
-   "tests/golden/inputs/charts/contour.csv",
+   "columns3d",
+   "tests/golden/inputs/charts/columns3d.csv",
    "--title",
-   "contour"
+   "columns3d"
   ],
   "tags": [
    "chart"
   ]
  },
  {
-  "name": "chart-heatgeo",
+  "name": "chart-mekko",
   "argv": [
    "chart",
-   "heatgeo",
-   "tests/golden/inputs/charts/heatgeo.csv",
+   "mekko",
+   "tests/golden/inputs/charts/mekko.csv",
    "--title",
-   "heatgeo"
+   "mekko"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-bullet",
+  "argv": [
+   "chart",
+   "bullet",
+   "tests/golden/inputs/charts/bullet.csv",
+   "--title",
+   "bullet"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-pareto",
+  "argv": [
+   "chart",
+   "pareto",
+   "tests/golden/inputs/charts/pareto.csv",
+   "--title",
+   "pareto"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-hexbin",
+  "argv": [
+   "chart",
+   "hexbin",
+   "tests/golden/inputs/charts/hexbin.csv",
+   "--title",
+   "hexbin"
   ],
   "tags": [
    "chart"
@@ -1010,58 +995,6 @@
   ]
  },
  {
-  "name": "chart-cluster",
-  "argv": [
-   "chart",
-   "cluster",
-   "tests/golden/inputs/charts/cluster.csv",
-   "--title",
-   "cluster"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-dag",
-  "argv": [
-   "chart",
-   "dag",
-   "tests/golden/inputs/charts/dag.json",
-   "--title",
-   "dag"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-force",
-  "argv": [
-   "chart",
-   "force",
-   "tests/golden/inputs/charts/force.json",
-   "--title",
-   "force"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-radial",
-  "argv": [
-   "chart",
-   "radial",
-   "tests/golden/inputs/charts/radial.json",
-   "--title",
-   "radial"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
   "name": "chart-tree",
   "argv": [
    "chart",
@@ -1075,143 +1008,26 @@
   ]
  },
  {
-  "name": "chart-dtree",
+  "name": "chart-venn",
   "argv": [
    "chart",
-   "dtree",
-   "tests/golden/inputs/charts/dtree.json",
+   "venn",
+   "tests/golden/inputs/charts/venn.json",
    "--title",
-   "dtree"
+   "venn"
   ],
   "tags": [
    "chart"
   ]
  },
  {
-  "name": "chart-nested",
+  "name": "chart-mindmap",
   "argv": [
    "chart",
-   "nested",
-   "tests/golden/inputs/charts/nested.json",
+   "mindmap",
+   "tests/golden/inputs/charts/mindmap.json",
    "--title",
-   "nested"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-kg",
-  "argv": [
-   "chart",
-   "kg",
-   "tests/golden/inputs/charts/kg.json",
-   "--title",
-   "kg"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-context",
-  "argv": [
-   "chart",
-   "context",
-   "tests/golden/inputs/charts/context.json",
-   "--title",
-   "context"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-uml",
-  "argv": [
-   "chart",
-   "uml",
-   "tests/golden/inputs/charts/uml.json",
-   "--title",
-   "uml"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-deploy",
-  "argv": [
-   "chart",
-   "deploy",
-   "tests/golden/inputs/charts/deploy.json",
-   "--title",
-   "deploy"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-layers",
-  "argv": [
-   "chart",
-   "layers",
-   "tests/golden/inputs/charts/layers.json",
-   "--title",
-   "layers"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-integration",
-  "argv": [
-   "chart",
-   "integration",
-   "tests/golden/inputs/charts/integration.json",
-   "--title",
-   "integration"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-current",
-  "argv": [
-   "chart",
-   "current",
-   "tests/golden/inputs/charts/current.json",
-   "--title",
-   "current"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-er",
-  "argv": [
-   "chart",
-   "er",
-   "tests/golden/inputs/charts/er.json",
-   "--title",
-   "er"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-wardley",
-  "argv": [
-   "chart",
-   "wardley",
-   "tests/golden/inputs/charts/wardley.json",
-   "--title",
-   "wardley"
+   "mindmap"
   ],
   "tags": [
    "chart"
@@ -1225,32 +1041,6 @@
    "tests/golden/inputs/charts/swim.json",
    "--title",
    "swim"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-state",
-  "argv": [
-   "chart",
-   "state",
-   "tests/golden/inputs/charts/state.json",
-   "--title",
-   "state"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-bpmn",
-  "argv": [
-   "chart",
-   "bpmn",
-   "tests/golden/inputs/charts/bpmn.json",
-   "--title",
-   "bpmn"
   ],
   "tags": [
    "chart"
@@ -1335,32 +1125,6 @@
   ]
  },
  {
-  "name": "chart-story",
-  "argv": [
-   "chart",
-   "story",
-   "tests/golden/inputs/charts/story.json",
-   "--title",
-   "story"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-org",
-  "argv": [
-   "chart",
-   "org",
-   "tests/golden/inputs/charts/org.json",
-   "--title",
-   "org"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
   "name": "chart-math",
   "argv": [
    "chart",
@@ -1368,19 +1132,6 @@
    "tests/golden/inputs/charts/math.json",
    "--title",
    "math"
-  ],
-  "tags": [
-   "chart"
-  ]
- },
- {
-  "name": "chart-venn",
-  "argv": [
-   "chart",
-   "venn",
-   "tests/golden/inputs/charts/venn.json",
-   "--title",
-   "venn"
   ],
   "tags": [
    "chart"
@@ -1397,78 +1148,6 @@
   ],
   "tags": [
    "chart"
-  ]
- },
- {
-  "name": "alias-container",
-  "argv": [
-   "chart",
-   "container",
-   "examples/arch.json"
-  ],
-  "tags": [
-   "chart",
-   "alias"
-  ]
- },
- {
-  "name": "alias-component",
-  "argv": [
-   "chart",
-   "component",
-   "examples/arch.json"
-  ],
-  "tags": [
-   "chart",
-   "alias"
-  ]
- },
- {
-  "name": "alias-process",
-  "argv": [
-   "chart",
-   "process",
-   "examples/seq_checkout.json"
-  ],
-  "tags": [
-   "chart",
-   "alias"
-  ]
- },
- {
-  "name": "alias-flowsheet",
-  "argv": [
-   "chart",
-   "flowsheet",
-   "examples/flow_decision.json"
-  ],
-  "tags": [
-   "chart",
-   "alias"
-  ]
- },
- {
-  "name": "alias-decision",
-  "argv": [
-   "chart",
-   "decision",
-   "examples/flow_decision.json"
-  ],
-  "tags": [
-   "chart",
-   "alias"
-  ]
- },
- {
-  "name": "alias-point",
-  "argv": [
-   "chart",
-   "point",
-   "examples/geo_cities.csv"
-  ],
-  "tags": [
-   "chart",
-   "alias"
   ]
  },
  {
@@ -1521,17 +1200,6 @@
    "chart",
    "swim",
    "tests/golden/inputs/cases/swim-review.json"
-  ],
-  "tags": [
-   "case"
-  ]
- },
- {
-  "name": "case-state-order",
-  "argv": [
-   "chart",
-   "state",
-   "tests/golden/inputs/cases/state-order.json"
   ],
   "tags": [
    "case"

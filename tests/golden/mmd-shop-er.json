@@ -4,7 +4,7 @@
   "examples/shop_er.mmd"
  ],
  "exit": 0,
- "html_sha256": "166e92280b657923ae76a731eb597c2bd210e2d74815a426e55f8b689d25b4fe",
+ "html_sha256": "9de5b16bb9193389a92b78d61c8384ac669254bd4170ca8c56483e65ed59a395",
  "receipt": {
   "auto": false,
   "cmd": "schema",
@@ -21,7 +21,7 @@
     },
     {
      "from": "ORDER",
-     "label": "1:N contains",
+     "label": "1:1..N contains",
      "to": "LINE_ITEM"
     },
     {
@@ -43,8 +43,7 @@
         },
         {
          "name": "email",
-         "type": "string",
-         "unique": true
+         "type": "string UK"
         }
        ]
       }
@@ -141,8 +140,7 @@
         },
         {
          "name": "sku",
-         "type": "string",
-         "unique": true
+         "type": "string UK"
         }
        ]
       }
@@ -167,9 +165,7 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 4,
   "layout": [
-   "tables: CUSTOMER, ORDER, LINE_ITEM, PRODUCT",
    "column 1: CUSTOMER",
    "column 2: ORDER | PRODUCT",
    "column 3: LINE_ITEM"
