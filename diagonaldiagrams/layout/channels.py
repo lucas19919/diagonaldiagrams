@@ -104,17 +104,12 @@ def assign(runs, margin=14.0):
                 continue
             # a comes down at x where b leaves downward: a above b
             if any(da == "top" and db == "bottom" and abs(xa - xb) < NEAR for xa, da in a.ends for xb, db in b.ends):
-                if i not in must[j] or j not in must[i]:
-                    must[j].add(i)
+                must[j].add(i)
     index = {id(r): k for k, r in enumerate(runs)}
     for i, a in enumerate(runs):
         for b in a.above:
             if id(b) in index:
                 must[index[id(b)]].add(i)
-    for j in range(n):  # a cycle (two runs trading places at one x) can't be met: drop one direction
-        for i in list(must[j]):
-            if j in must[i] and i > j:
-                must[j].discard(i)
     overlap = {i: set() for i in range(n)}
     for i, a in enumerate(runs):
         for j, b in enumerate(runs):
@@ -141,7 +136,7 @@ def assign(runs, margin=14.0):
     ready = sorted((i for i in range(n) if indeg[i] == 0), key=lambda i: (-wins[i], runs[i].lo, i))
     order, done = [], set()
     while len(order) < n:
-        if not ready:  # a longer cycle (three runs passing their columns round): give up its loosest rule
+        if not ready:  # a cycle (runs passing their columns round) can't be met: give up its loosest rule
             i, j = _loosest(_cycle(must, done), runs)
             must[j].discard(i)
             below[i].remove(j)

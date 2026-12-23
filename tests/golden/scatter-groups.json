@@ -20,12 +20,10 @@
  "exit": 0,
  "html_sha256": "d498d6d6c9e78ef98ac5ba985bab5deb052aa1567ab0bddf1f7faed4e134dcbd",
  "receipt": {
-  "caption": "Relationship between the two variables. Points show individual observations.",
   "cmd": "scatter",
   "corners": "editorial",
   "csv": "scatter_groups.csv",
   "facet": "cohort",
-  "figure": "Fig. 1",
   "grid": true,
   "group": "tissue",
   "highlights": [],
@@ -36,11 +34,11 @@
   "theme": "editorial",
   "title": "Dose response",
   "x": "dose",
-  "xlabel": "dose",
+  "xlabel": null,
   "xunit": "",
   "y": "expr",
   "yerr": "expr_err",
-  "ylabel": "expr",
+  "ylabel": null,
   "yunit": ""
  },
  "verdict": {

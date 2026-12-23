@@ -91,7 +91,7 @@ jobs:
         run: python scripts/scene_roundtrip.py --fuzz 40
 
   fuzz:
-    # Two fixed seed sets of 200 scenes each, 5-200 nodes; strict audit gate. The
+    # Fixed seed sets, 5-200 nodes; strict audit gate. The
     # nightly workflow (fuzz-nightly.yml) tries new seeds, which is how bugs past these get found.
     name: fuzz (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
@@ -108,18 +108,5 @@ jobs:
         run: python tests/fuzz/run.py --n 200 --seed 5000 --strict
       - name: Strict fuzz harness, second seed set
         run: python tests/fuzz/run.py --n 200 --seed 20000 --strict
-
-  metrics:
-    # A report, not a gate: CI hardware differs from the machine that recorded the baseline.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Measure
-        run: python scripts/metrics.py --quick --compare bench/metrics/baseline.json
-      - uses: actions/upload-artifact@v4
-        with:
-          name: metrics
-          path: bench/metrics/latest.*
+      - name: Strict fuzz harness, directions, nested frames and looped chains
+        run: python tests/fuzz/run.py --n 120 --seed 5000 --kinds flow+ arch+ chain --strict

@@ -33,11 +33,11 @@ def _boxes(pos, info):
             for n, (x, y) in pos.items()]
 
 
-def _strips(frames):
+def _strips(frames, title_low=False):
     out = []
     for x0, y0, x1, y1 in frames.values():
         out += [(x0, y0 - 1, x1, y0 + 1), (x0, y1 - 1, x1, y1 + 1), (x0 - 1, y0, x0 + 1, y1), (x1 - 1, y0, x1 + 1, y1),
-                (x0, y0, x1, y0 + TITLE)]
+                (x0, y1 - TITLE, x1, y1) if title_low else (x0, y0, x1, y0 + TITLE)]
     return out
 
 
@@ -58,11 +58,12 @@ def _canvas(pos, info, frames, routes, reach, extra, min_width, margin):
     return [(left - 40, -FAR, left, FAR), (left + W, -FAR, left + W + 40, FAR)]
 
 
-def make_room(pos, info, frames, routes, widths, reach=None, min_width=0.0, margin=0.0, crowded=None):
+def make_room(pos, info, frames, routes, widths, reach=None, min_width=0.0, margin=0.0, crowded=None,
+              title_low=False):
     """Opens room for labels, in place: pos {node: (x, y)}, frames {group: box}, routes (their points).
     widths: {edge id: pill width}. reach: {node: how far past its center the figure reaches} (a self-loop
     and its label). crowded, if given, gets {(group, 0 left or 1 right): px} for the room no strip could
-    open. Returns the x of points the figure's extent must take in."""
+    open. title_low: frames have their title band at the end of their last layer (BT). Returns the x of points the figure's extent must take in."""
     reach = reach or {}
     extra, placed = [], []
     fixed = soft = canvas = None
@@ -72,12 +73,14 @@ def make_room(pos, info, frames, routes, widths, reach=None, min_width=0.0, marg
         w = widths[eid]
         for attempt in range(3):  # a strip, then perhaps the canvas
             if fixed is None:
-                fixed = _boxes(pos, info) + _strips(frames)
+                fixed = _boxes(pos, info) + _strips(frames, title_low)
                 soft = _segs(routes)
+                others = {i: _segs({i: q}) for i, q in routes.items()}
                 canvas = _canvas(pos, info, frames, routes, reach, extra, min_width, margin)
             avoid = fixed + placed + canvas
+            rivals = [b for i, bs in others.items() if i != eid for b in bs]
             mx, my, vert = first_spot(r.points, list(frames.values()), r.tooth)
-            c = place_label(mx, my, vert, None, r.points, avoid, soft, w, GAP)
+            c = place_label(mx, my, vert, None, r.points, avoid, soft, w, GAP, rivals)
             box = label_box(c[0], c[1], None, c[2], c[3], w, GAP)
             if attempt == 2 or not _hits(box, avoid):
                 break

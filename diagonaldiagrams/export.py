@@ -1,26 +1,15 @@
 """export: redraw from a receipt as PNG, PDF, SVG, draw.io or Excalidraw."""
 import html, json, os, sys
-from .errors import SpecError
-from ._output import LAYOUTS, _RECEIPT_PATHS, _receipt_inputs
+
+from ._issues import _SPEC_KEYS
+from ._lazy import lazy
+from ._output import LAYOUTS, _RECEIPT_PATHS, _receipt_inputs, emit
 from ._text import _text_w
 from ._theme import get_theme
-from ._lazy import lazy
-from .registry import Registry
+from .errors import SpecError
+from .figures import DATA, draw_data, draw_diagram, with_flags
 
-# An export format: writer(svg, dest, receipt, args, said) prints what it wrote. said is the
-# "N items" phrase for the message. export --to looks the format up here.
-OUTPUTS = Registry("output")
-
-render_chart = lazy("diagonaldiagrams.charts.render", "render_chart")
-render_arch = lazy("diagonaldiagrams.diagrams", "render_arch")
-render_flow = lazy("diagonaldiagrams.diagrams", "render_flow")
-render_schema = lazy("diagonaldiagrams.diagrams", "render_schema")
-render_seq = lazy("diagonaldiagrams.diagrams", "render_seq")
-render_geo = lazy("diagonaldiagrams.geo", "render_geo")
 load_spec = lazy("diagonaldiagrams.mermaid", "load_spec")
-render_bar = lazy("diagonaldiagrams.plots", "render_bar")
-render_line = lazy("diagonaldiagrams.plots", "render_line")
-render_scatter = lazy("diagonaldiagrams.plots", "render_scatter")
 
 
 def _browser():
@@ -118,11 +107,35 @@ def _raster_svg(svg, dest, kind, width_hint, scale=2):
                   + (f": {' / '.join(tail)}" if tail else ""))
 
 
-def _svg_model(svg):
-    """Boxes, decisions, arrows, and frames of a drawn flow or arch, read back from the data-*
-    attributes the renderers write. The editable exports are built from this."""
+def _model(svg, spec):
+    """What the editable exports draw: the figure's boxes, arrows and frames read back from its SVG
+    (outline.svg_model), with the words the boxes hold from its spec. A sequence's messages are arrows that
+    aren't tied to a box ("free"), across its lifelines; a table's columns are its "rows"."""
     from .outline import read_figure, svg_model
-    return svg_model(read_figure(svg))
+    m = svg_model(read_figure(svg))
+    m["frames"].sort(key=lambda f: -f["w"] * f["h"])  # a frame inside another is drawn over it
+    said = {str(n.get("id")): n for key in ("nodes", "actors", "tables") for n in spec.get(key) or []}
+    for n in m["nodes"]:
+        own = said.get(n["id"], {})
+        n["over"], n["under"] = str(own.get("tag") or ""), str(own.get("sub") or "")
+        n["rows"] = ["  ".join([*(k.upper() for k in ("pk", "fk") if c.get(k)), str(c.get("name")), str(c.get("type") or "")]).strip()
+                     for c in own.get("columns") or []]
+    ends = [y for e in m["messages"] for _, y in e["points"]]
+    m["lines"] = [(n["x"] + n["w"] / 2, n["y"] + n["h"], max(ends) + 24) for n in m["nodes"]] if ends else []
+    m["edges"] += [dict(e, free=True) for e in m.pop("messages")]
+    m["texts"] = []
+    top = min((b["y"] for b in m["nodes"] + m["frames"]), default=0)
+    for text, size, y in ((spec.get("title"), 18, top - 40), (spec.get("sub"), 13, top - 18)):
+        if text:
+            m["texts"].append((min(b["x"] for b in m["nodes"]), y, size, str(text)))
+    if spec.get("caption"):
+        low = max([b["y"] + b["h"] for b in m["nodes"] + m["frames"]] + [y for *_, y in m["lines"]])
+        m["texts"].append((min(b["x"] for b in m["nodes"]), low + 24, 13, str(spec["caption"])))
+    return m
+
+
+def _table_name(n):
+    return n["label"] + (f" ({n['over']})" if n["over"] else "")
 
 
 def _cell_ids(model):
@@ -138,25 +151,49 @@ def _to_drawio(model, title=""):
     attached to their boxes, so dragging a box drags its arrows."""
     def a(v):
         return html.escape(str(v), quote=True)
+
+    def cell(cid, value, style, x, y, w, h, parent="1"):  # values are HTML (html=1), so text is escaped twice
+        return (f'<mxCell id="{a(cid)}" value="{a(value)}" style="{style}html=1;" vertex="1" parent="{a(parent)}">'
+                f'<mxGeometry x="{x:.0f}" y="{y:.0f}" width="{w:.0f}" height="{h:.0f}" as="geometry"/></mxCell>')
+
+    def point(xy, name=""):
+        return f'<mxPoint x="{xy[0]:.0f}" y="{xy[1]:.0f}"' + (f' as="{name}"' if name else "") + "/>"
     ids, edge_ids, frame_ids = _cell_ids(model)
     cells = ['<mxCell id="0"/>', '<mxCell id="1" parent="0"/>']
     for k, f in enumerate(model["frames"]):
-        cells.append(f'<mxCell id="{a(frame_ids[k])}" value="{a(f["label"].upper())}" style="rounded=1;arcSize=6;dashed=1;'
-                     f'fillColor=#eeeeee;strokeColor=#888888;verticalAlign=top;align=left;spacingLeft=10;fontSize=10;'
-                     f'fontStyle=1;fontColor=#4f5d75;" vertex="1" parent="1"><mxGeometry x="{f["x"]:.0f}" y="{f["y"]:.0f}" '
-                     f'width="{f["w"]:.0f}" height="{f["h"]:.0f}" as="geometry"/></mxCell>')
+        cells.append(cell(frame_ids[k], html.escape(f["label"].upper()),
+                          "rounded=1;arcSize=6;dashed=1;fillColor=#eeeeee;strokeColor=#888888;verticalAlign=top;align=left;"
+                          "spacingLeft=10;fontSize=10;fontStyle=1;fontColor=#4f5d75;", f["x"], f["y"], f["w"], f["h"]))
+    for k, (x, y0, y1) in enumerate(model["lines"]):
+        cells.append(f'<mxCell id="line:{k}" style="endArrow=none;dashed=1;strokeColor=#7d8699;" edge="1" parent="1">'
+                     f'<mxGeometry relative="1" as="geometry">{point((x, y0), "sourcePoint")}{point((x, y1), "targetPoint")}</mxGeometry></mxCell>')
     for n in model["nodes"]:
+        cid = ids[n["id"]]
+        if n["rows"]:  # a table: its name in the header, a cell a column under it
+            cells.append(cell(cid, html.escape(_table_name(n)), f"swimlane;startSize=36;fillColor=#f3f4f6;swimlaneFillColor=#ffffff;"
+                                                            f"strokeColor={n['stroke']};fontStyle=1;", n["x"], n["y"], n["w"], n["h"]))
+            cells += [cell(f"{cid}:{k}", html.escape(row), "text;align=left;verticalAlign=middle;spacingLeft=10;fontSize=11;",
+                           0, 43 + 24 * k, n["w"], 24, cid) for k, row in enumerate(n["rows"])]
+            continue
         shape = {"diamond": "rhombus;", "oval": "rounded=1;arcSize=40;"}.get(n["shape"], "rounded=1;arcSize=8;")
-        cells.append(f'<mxCell id="{a(ids[n["id"]])}" value="{a(n["label"])}" style="{shape}whiteSpace=wrap;html=1;fillColor=#ffffff;'
-                     f'strokeColor={n["stroke"]};fontStyle=1;" vertex="1" parent="1"><mxGeometry x="{n["x"]:.0f}" '
-                     f'y="{n["y"]:.0f}" width="{n["w"]:.0f}" height="{n["h"]:.0f}" as="geometry"/></mxCell>')
+        label = "<b>" + html.escape(n["label"]) + "</b>"
+        if n["over"]:
+            label = f'<font style="font-size:9px">{html.escape(n["over"].upper())}</font><br>' + label
+        if n["under"]:
+            label += f'<br><font style="font-size:10px">{html.escape(n["under"])}</font>'
+        cells.append(cell(cid, label, f"{shape}whiteSpace=wrap;fillColor=#ffffff;strokeColor={n['stroke']};", n["x"], n["y"], n["w"], n["h"]))
+    heads = {"end": "endArrow=block;endFill=1;", "none": "endArrow=none;", "both": "startArrow=block;startFill=1;endArrow=block;endFill=1;"}
     for k, e in enumerate(model["edges"]):
-        bends = "".join(f'<mxPoint x="{x:.0f}" y="{y:.0f}"/>' for x, y in e["points"][1:-1])
-        style = (f"edgeStyle=orthogonalEdgeStyle;rounded=1;html=1;endArrow=block;endFill=1;strokeColor={e['stroke']};"
-                 + ("dashed=1;" if e["dashed"] else ""))
-        cells.append(f'<mxCell id="{a(edge_ids[k])}" value="{a(e["label"])}" style="{style}" edge="1" parent="1" '
-                     f'source="{a(ids[e["from"]])}" target="{a(ids[e["to"]])}"><mxGeometry relative="1" as="geometry">'
-                     f'<Array as="points">{bends}</Array></mxGeometry></mxCell>')
+        free = e.get("free")
+        style = (("verticalAlign=bottom;" if free else "edgeStyle=orthogonalEdgeStyle;rounded=1;") + heads[e.get("arrow", "end")]
+                 + f"strokeColor={e['stroke']};" + ("dashed=1;" if e["dashed"] else ""))
+        ends = "" if free else f' source="{a(ids[e["from"]])}" target="{a(ids[e["to"]])}"'
+        at = point(e["points"][0], "sourcePoint") + point(e["points"][-1], "targetPoint") if free else ""
+        cells.append(f'<mxCell id="{a(edge_ids[k])}" value="{a(html.escape(e["label"] or ""))}" style="{style}html=1;" edge="1" parent="1"{ends}>'
+                     f'<mxGeometry relative="1" as="geometry">{at}<Array as="points">{"".join(map(point, e["points"][1:-1]))}</Array></mxGeometry></mxCell>')
+    for k, (x, y, size, text) in enumerate(model["texts"]):
+        cells.append(cell(f"text:{k}", html.escape(text), f"text;align=left;verticalAlign=middle;fontSize={size};" + ("fontStyle=1;" if size > 13 else ""),
+                          x, y - size, _text_w(text, size) + 20, size * 2))
     return ('<mxfile host="diagonaldiagrams"><diagram id="d1" name="' + a(title or "Page-1") + '">'
             '<mxGraphModel grid="1" gridSize="10" guides="1" connect="1" arrows="1" page="0"><root>'
             + "".join(cells) + "</root></mxGraphModel></diagram></mxfile>\n")
@@ -172,187 +209,142 @@ def _to_excalidraw(model):
         return zlib.crc32((eid + salt).encode("utf-8")) % (2 ** 31 - 1) + 1
 
     def base(eid, kind, x, y, w, h, **kw):
-        d = {"id": eid, "type": kind, "x": x, "y": y, "width": w, "height": h, "angle": 0,
-             "strokeColor": "#2d3142", "backgroundColor": "transparent", "fillStyle": "solid", "strokeWidth": 1,
-             "strokeStyle": "solid", "roughness": 0, "opacity": 100, "groupIds": [], "frameId": None,
-             "roundness": None, "seed": seed(eid), "version": 1, "versionNonce": seed(eid, "#nonce"),
-             "isDeleted": False, "boundElements": [], "updated": 1, "link": None, "locked": False}
-        d.update(kw)
-        return d
+        return {"id": eid, "type": kind, "x": x, "y": y, "width": w, "height": h, "angle": 0,
+                "strokeColor": "#2d3142", "backgroundColor": "transparent", "fillStyle": "solid", "strokeWidth": 1,
+                "strokeStyle": "solid", "roughness": 0, "opacity": 100, "groupIds": [], "frameId": None,
+                "roundness": None, "seed": seed(eid), "version": 1, "versionNonce": seed(eid, "#nonce"),
+                "isDeleted": False, "boundElements": [], "updated": 1, "link": None, "locked": False, **kw}
 
-    def text(eid, label, cx, cy, size, container=None):
-        w = _text_w(label, size)
-        return base(eid, "text", cx - w / 2, cy - size * 0.625, w, size * 1.25, text=label, originalText=label,
-                    fontSize=size, fontFamily=2, textAlign="center", verticalAlign="middle",
-                    containerId=container, lineHeight=1.25)
+    def text(eid, label, cx, cy, size, container=None, align="center", **kw):
+        """Text centered on cx, or starting there with align left."""
+        lines = label.split("\n")
+        w, h = max(_text_w(line, size) for line in lines), size * 1.25 * len(lines)
+        return base(eid, "text", cx - w / 2 if align == "center" else cx, cy - h / 2, w, h, text=label, originalText=label,
+                    fontSize=size, fontFamily=2, textAlign=align, verticalAlign="middle", containerId=container, lineHeight=1.25, **kw)
+
+    def line(eid, kind, points, **kw):
+        (x0, y0), xs, ys = points[0], [x for x, _ in points], [y for _, y in points]
+        return base(eid, kind, x0, y0, max(xs) - min(xs), max(ys) - min(ys), points=[[x - x0, y - y0] for x, y in points], **kw)
     for k, f in enumerate(model["frames"]):
         els.append(base(frame_ids[k], "rectangle", f["x"], f["y"], f["w"], f["h"], strokeStyle="dashed",
                         backgroundColor="#eeeeee", strokeColor="#888888", roundness={"type": 3}))
-        els.append(text(frame_ids[k] + ":text", f["label"].upper(), f["x"] + 12 + _text_w(f["label"].upper(), 12) / 2, f["y"] + 14, 12))
+        els.append(text(frame_ids[k] + ":text", f["label"].upper(), f["x"] + 12, f["y"] + 14, 12, align="left"))
+    for k, (x, y0, y1) in enumerate(model["lines"]):
+        els.append(line(f"line:{k}", "line", [(x, y0), (x, y1)], strokeStyle="dashed", strokeColor="#7d8699"))
     for n in model["nodes"]:
         sid = ids[n["id"]]
         tid = sid + ":text"
-        kind = {"diamond": "diamond", "oval": "rectangle"}.get(n["shape"], "rectangle")
-        rnd_kw = {"roundness": {"type": 3}} if n["shape"] != "diamond" else {}
-        shape = base(sid, kind, n["x"], n["y"], n["w"], n["h"], backgroundColor="#ffffff", strokeColor=n["stroke"],
-                     boundElements=[{"type": "text", "id": tid}], **rnd_kw)
-        els.append(shape)
-        els.append(text(tid, n["label"], n["x"] + n["w"] / 2, n["y"] + n["h"] / 2, 16, sid))
+        look = {"backgroundColor": "#ffffff", "strokeColor": n["stroke"], **({} if n["shape"] == "diamond" else {"roundness": {"type": 3}})}
+        kind = "diamond" if n["shape"] == "diamond" else "rectangle"
+        if n["rows"]:  # a table: a group, so it moves as one
+            group = {"groupIds": [sid + ":table"]}
+            els.append(base(sid, kind, n["x"], n["y"], n["w"], n["h"], **look, **group))
+            els.append(text(tid, _table_name(n), n["x"] + 12, n["y"] + 18, 16, align="left", **group))
+            els.append(line(sid + ":rule", "line", [(n["x"], n["y"] + 36), (n["x"] + n["w"], n["y"] + 36)], strokeColor=n["stroke"], **group))
+            els += [text(f"{sid}:{k}", row, n["x"] + 12, n["y"] + 55 + 24 * k, 12, align="left", **group) for k, row in enumerate(n["rows"])]
+            continue
+        els.append(base(sid, kind, n["x"], n["y"], n["w"], n["h"], boundElements=[{"type": "text", "id": tid}], **look))
+        words = "\n".join(w for w in (n["over"].upper(), n["label"], n["under"]) if w)
+        els.append(text(tid, words, n["x"] + n["w"] / 2, n["y"] + n["h"] / 2, 16 if words == n["label"] else 13, sid))
     shapes = {e["id"]: e for e in els}
     for k, e in enumerate(model["edges"]):
-        aid = edge_ids[k]
-        x0, y0 = e["points"][0]
-        pts = [[x - x0, y - y0] for x, y in e["points"]]
-        xs, ys = [p[0] for p in pts], [p[1] for p in pts]
-        els.append(base(aid, "arrow", x0, y0, max(xs) - min(xs), max(ys) - min(ys), points=pts,
-                        strokeColor=e["stroke"], strokeStyle="dashed" if e["dashed"] else "solid",
-                        startBinding={"elementId": ids[e["from"]], "focus": 0, "gap": 2},
-                        endBinding={"elementId": ids[e["to"]], "focus": 0, "gap": 2},
-                        startArrowhead=None, endArrowhead="arrow", roundness={"type": 2}, elbowed=False,
-                        boundElements=[{"type": "text", "id": aid + ":text"}] if e["label"] else []))
-        shapes[ids[e["from"]]]["boundElements"].append({"type": "arrow", "id": aid})
-        shapes[ids[e["to"]]]["boundElements"].append({"type": "arrow", "id": aid})
+        aid, head = edge_ids[k], e.get("arrow", "end")
+        ties = {} if e.get("free") else {name: {"elementId": ids[e[end]], "focus": 0, "gap": 2}
+                                         for name, end in (("startBinding", "from"), ("endBinding", "to"))}
+        els.append(line(aid, "arrow", e["points"], strokeColor=e["stroke"], strokeStyle="dashed" if e["dashed"] else "solid",
+                        startArrowhead="arrow" if head == "both" else None, endArrowhead=None if head == "none" else "arrow",
+                        roundness={"type": 2} if not e.get("free") else None, elbowed=False,
+                        boundElements=[{"type": "text", "id": aid + ":text"}] if e["label"] else [], **ties))
+        for tie in ties.values():
+            shapes[tie["elementId"]]["boundElements"].append({"type": "arrow", "id": aid})
         if e["label"]:
-            mx, my = e["points"][len(e["points"]) // 2]
-            els.append(text(aid + ":text", e["label"], mx, my, 12, aid))
+            (x0, y0), (x1, y1) = e["points"][0], e["points"][-1]
+            mx, my = ((x0 + x1) / 2, y0 - 10) if e.get("free") else e["points"][len(e["points"]) // 2]
+            els.append(text(aid + ":text", e["label"], mx, my, 12, None if e.get("free") else aid))
+            if e.get("free"):
+                els[-2]["boundElements"] = []
+    els += [text(f"text:{k}", words, x, y, size, align="left") for k, (x, y, size, words) in enumerate(model["texts"])]
     return json.dumps({"type": "excalidraw", "version": 2, "source": "diagonaldiagrams", "elements": els,
                        "appState": {"viewBackgroundColor": "#ffffff", "gridSize": None}, "files": {}}, indent=1)
+
+
+def _left_out(svg, written):
+    """The words a figure shows that its editable copy doesn't, for a chart whose drawing holds more than
+    boxes and arrows."""
+    import re
+    shown = [html.unescape(re.sub(r"<[^>]+>", " ", t)).strip() for t in re.findall(r"<text[^>]*>(.*?)</text>", svg, re.S)]
+    have = set(re.findall(r"\w+", html.unescape(html.unescape(written)).lower()))
+    return list(dict.fromkeys(t for t in shown if not set(re.findall(r"\w+", t.lower())) <= have))
+
+
+def _redrawn(r, layout, theme):
+    """The figure a receipt describes: (its SVG, a diagram's spec or {}). layout: a scatter's page size."""
+    cmd = r.get("cmd")
+    if cmd in DATA:
+        if cmd == "scatter":
+            return draw_data(r, theme, **LAYOUTS[layout or "figure"])[0], {}
+        return draw_data(r, theme)[0], {}
+    if cmd not in (*_SPEC_KEYS, "iso"):
+        raise SpecError(f"the receipt names no command this version draws ('{cmd}')", "draw the figure again")
+    if r.get("scene"):  # the scene that was drawn
+        from .inputs.v1 import scene_as_v1
+        spec = scene_as_v1(dict(r["scene"], version=2), cmd)
+    else:
+        spec = load_spec(r["spec"], cmd)
+    spec = with_flags(spec, r)
+    return draw_diagram(cmd, spec, theme, r.get("corners") or "editorial", r.get("styles") or (), bool(r.get("auto")))[0], spec
 
 
 def do_export(args):
     base = args.target
     for ext in (".graph.json", ".html", ".svg"):
-        if base.endswith(ext):
-            base = base[: -len(ext)]
+        base = base.removesuffix(ext)
     rcpt = base + ".graph.json"
     if not os.path.exists(rcpt):
-        raise SpecError(f"no receipt {rcpt} — re-render with: diagonaldiagrams scatter ... -o {base}.html")
+        raise SpecError(f"no receipt {rcpt}", "draw the figure first: export takes the .svg a render wrote, with its .graph.json beside it")
     with open(rcpt, encoding="utf-8") as f:
         r = _receipt_inputs(json.load(f), rcpt)
-    # a v2 diagram receipt holds the scene it drew, so its spec file may have moved or changed
+    # a diagram's receipt holds the scene it drew, so its spec file may have moved or changed
     missing = [r[k] for k in _RECEIPT_PATHS if isinstance(r.get(k), str) and not os.path.exists(r[k])
                and not (k == "spec" and r.get("scene"))]
     if missing:
-        raise SpecError(f"export: the input {missing[0]} named in {rcpt} is gone. Render again from the spec.")
-    cmd, lay = r.get("cmd", "scatter"), LAYOUTS[args.layout]
+        raise SpecError(f"the input {missing[0]} named in {rcpt} is gone", "draw the figure again from its data")
     theme = get_theme(args.theme or r.get("theme") or "editorial", args.theme_file)
     if not (args.theme or args.theme_file):
         theme.update(r.get("theme_overrides") or {})  # the colors the figure was drawn with
-    notes = r.get("notes") or None
-    note = ""
-    if cmd == "scatter":
-        svg, _, _, n = render_scatter(r["csv"], r.get("x"), r.get("y"), r.get("title", "Scatter"),
-                                      r.get("subtitle", ""), r.get("figure", "Fig. 1"),
-                                      r.get("xlabel", ""), r.get("xunit", ""), r.get("ylabel", ""),
-                                      r.get("yunit", ""), r.get("group"), r.get("yerr"), r.get("facet"),
-                                      r.get("source", ""), r.get("corners", "editorial"),
-                                      chrome=lay["chrome"], width=lay["width"], facet_dir=lay["facet_dir"],
-                                      theme=theme, grid=r.get("grid", True), markers=r.get("markers", True),
-                                      highlights=r.get("highlights") or None, notes=notes)
-        unit, dest = "points", args.o or f"{base}-{args.layout}.{args.to}"
-    elif cmd == "bar":
-        svg, _, _, n = render_bar(r["csv"], r.get("cat"), r.get("val"), r.get("title", "Bar Chart"),
-                                  r.get("subtitle", ""), r.get("figure", "Fig. 1"), r.get("group"),
-                                  r.get("orientation", "v"), r.get("sort", "none"), r.get("xlabel"),
-                                  r.get("ylabel"), r.get("unit", ""), r.get("source", ""),
-                                  r.get("corners", "editorial"), chrome=True, theme=theme,
-                                  grid=r.get("grid", True), markers=r.get("markers", True),
-                                  highlights=r.get("highlights") or None, notes=notes, refs=r.get("refs"))
-        unit, dest, note = "bars", args.o or f"{base}.{args.to}", " (layouts: scatter only)"
-    elif cmd == "line":
-        svg, _, _, n = render_line(r["csv"], r.get("x"), r.get("y"), r.get("title", "Line Trend"),
-                                   r.get("subtitle", ""), r.get("figure", "Fig. 1"), r.get("group"),
-                                   r.get("xlabel"), r.get("xunit", ""), r.get("ylabel"), r.get("yunit", ""),
-                                   r.get("source", ""), r.get("corners", "editorial"), chrome=True, theme=theme,
-                                   grid=r.get("grid", True), markers=r.get("markers", True),
-                                   highlights=r.get("highlights") or None, notes=notes, refs=r.get("refs"))
-        unit, dest, note = "points", args.o or f"{base}.{args.to}", " (layouts: scatter only)"
-    elif cmd in ("flow", "arch", "seq", "schema"):
-        if r.get("scene"):  # v2: the scene that was drawn
-            from .inputs.v1 import scene_as_v1
-            spec = scene_as_v1(dict(r["scene"], version=2), cmd)
-        else:
-            spec = load_spec(r["spec"], cmd)
-        fn = {"flow": render_flow, "arch": render_arch, "seq": render_seq, "schema": render_schema}[cmd]
-        sheets = r.get("styles") or ()
-        for key in ("caption", "figure"):
-            if r.get(key):
-                spec[key] = r[key]
-        if r.get("fit"):  # --fit: where the figure goes
-            spec["size"] = dict(spec["size"] if isinstance(spec.get("size"), dict) else {}, fit=r["fit"])
-        if cmd == "flow":
-            svg, _, _ = render_flow(spec, r.get("corners", "editorial"), r.get("auto", False), theme, sheets)
-        else:
-            svg, _, _ = fn(spec, r.get("corners", "editorial"), theme, sheets)
-        key = {"flow": "nodes", "arch": "nodes", "seq": "actors", "schema": "tables"}[cmd]
-        n = len(spec.get(key, []))
-        unit, dest, note = "items", args.o or f"{base}.{args.to}", " (diagram: single layout)"
-    elif cmd == "iso":
-        from .iso import render as render_iso
-        spec = load_spec(r["spec"], "iso")
-        for key in ("caption", "figure"):
-            if r.get(key):
-                spec[key] = r[key]
-        if r.get("fit"):
-            spec["size"] = dict(spec["size"] if isinstance(spec.get("size"), dict) else {}, fit=r["fit"])
-        svg, _, _ = render_iso(spec, theme, sheets=r.get("styles") or ())
-        n = sum(len(layer.get("items") or []) for layer in spec["layers"])
-        unit, dest, note = "items", args.o or f"{base}.{args.to}", " (diagram: single layout)"
-    elif cmd == "geo":
-        svg, _, _, n = render_geo(r["src"], r.get("lat"), r.get("lon"), r.get("label"), r.get("val"),
-                                  r.get("title", "Map"), r.get("subtitle", ""), r.get("figure", "Fig. 1"),
-                                  r.get("source", ""), theme, chrome=True,
-                                  grid=r.get("grid", True), markers=r.get("markers", True),
-                                  highlights=r.get("highlights") or None)
-        unit, dest, note = "places", args.o or f"{base}.{args.to}", " (map: single layout)"
-    elif cmd == "chart":
-        svg, _, _, n = render_chart(
-            r.get("kind"), r.get("src"), title=r.get("title") or "", subtitle=r.get("subtitle") or "",
-            source=r.get("source") or "", theme=theme,
-            x=r.get("x"), y=r.get("y"), group=r.get("group"), size=r.get("size"),
-            label=r.get("label"), parent=r.get("parent"), val=r.get("val"),
-            a=r.get("a"), b=r.get("b"), lo=r.get("lo"), hi=r.get("hi"),
-            grid=r.get("grid", True), markers=r.get("markers", True),
-            highlights=r.get("highlights") or None, unbounded=r.get("budget") is False)
-        unit, dest, note = "items", args.o or f"{base}.{args.to}", " (chart: single layout)"
-    else:
-        raise SpecError(f"unknown receipt cmd '{cmd}'")
-    writer = OUTPUTS.get(args.to)
-    if writer is None:
-        raise SpecError(f"no export format '{args.to}'", f"use one of: {', '.join(OUTPUTS.names())}")
-    writer(svg, dest, r, args, f"{n} {unit}{note}")
+    scatter = r.get("cmd") == "scatter"
+    dest = args.o or (f"{base}-{args.layout or 'figure'}.{args.to}" if scatter else f"{base}.{args.to}")
+    svg, spec = _redrawn(r, args.layout, theme)
+    said = OUTPUTS[args.to](svg, dest, r, args, spec)
+    unused = [{"msg": "--layout changes only a scatter", "fix": "leave it out"}] if args.layout and not scatter else []
+    return emit({"ok": True, "out": dest, **said, "warnings": unused + said.get("warnings", [])})
 
 
-@OUTPUTS.add("svg")
-def _write_svg(svg, dest, r, args, said):
+def _write_svg(svg, dest, r, args, spec):
     with open(dest, "w", encoding="utf-8") as f:
         f.write(svg)
-    print(f"wrote {dest} ({said})")
+    return {}
 
 
-def _editable(to):
-    def write(svg, dest, r, args, said):
-        model = _svg_model(svg)
-        if not model["nodes"]:
-            raise SpecError(f"{to} export covers figures of boxes and arrows (flow, arch, schema, Mermaid flowcharts, "
-                            f"and the dag, integration and swim charts); this figure is a {r.get('cmd', 'figure')}")
-        with open(dest, "w", encoding="utf-8") as f:
-            f.write(_to_drawio(model, r.get("title") or "") if to == "drawio" else _to_excalidraw(model))
-        print(f"wrote {dest} ({len(model['nodes'])} boxes, {len(model['edges'])} arrows, {len(model['frames'])} frames)")
-    return write
+def _editable(svg, dest, r, args, spec):
+    model = _model(svg, spec) if "data-node" in svg else {"nodes": []}
+    if not model["nodes"]:
+        raise SpecError(f"{args.to} takes figures of boxes and arrows, and this {r.get('kind') or r['cmd']} has none",
+                        "export it --to svg, png or pdf")
+    text = _to_drawio(model, spec.get("title") or r.get("title") or "") if args.to == "drawio" else _to_excalidraw(model)
+    with open(dest, "w", encoding="utf-8") as f:
+        f.write(text)
+    left = [] if spec else _left_out(svg, text)
+    return {**{k: len(model[of]) for k, of in (("boxes", "nodes"), ("arrows", "edges"), ("frames", "frames"))},
+            "warnings": [{"msg": f"{args.to} leaves out: {', '.join(left)}", "fix": "add them there, or export --to svg for all of it"}] if left else []}
 
 
-OUTPUTS.add("drawio")(_editable("drawio"))
-OUTPUTS.add("excalidraw")(_editable("excalidraw"))
-
-
-def _raster(svg, dest, r, args, said):
+def _raster(svg, dest, r, args, spec):
     how, why = _raster_svg(svg, dest, args.to, args.width)
     if not how:
-        raise SpecError(f"{args.to} export failed: {why}. "
-                        "--to svg needs nothing, and the HTML page has an Export PNG button.")
-    print(f"wrote {dest} via {how} ({said})")
+        raise SpecError(f"{args.to} export failed: {why}", "use --to svg, which needs nothing, or Export PNG on the .html page")
+    return {}
 
 
-OUTPUTS.add("png")(_raster)
-OUTPUTS.add("pdf")(_raster)
+# {format: its writer}: writer(svg, dest, receipt, args, a diagram's spec) returns what else the answer says
+OUTPUTS = {"svg": _write_svg, "drawio": _editable, "excalidraw": _editable, "png": _raster, "pdf": _raster}

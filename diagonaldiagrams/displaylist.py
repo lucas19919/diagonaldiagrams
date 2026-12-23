@@ -1,8 +1,7 @@
 """The display list: everything a figure paints, in paint order, with what each item is.
 
-The audit's checks read a display list, never SVG text. Today the audit builds one from a finished
-SVG (audit.svg_import); the renderers will build theirs directly, so
-the same checks see exactly what was drawn.
+The audit's checks read a display list, never SVG text. audit.svg_import builds one from a finished
+SVG, so the same checks read figures other tools drew.
 """
 
 
@@ -15,6 +14,7 @@ class Item:
         ("box", None),              # (x0, y0, x1, y1), absolute
         ("text", ""),               # text: one line
         ("size", 0.0),              # text: font size
+        ("turned", None),           # text: its four corners in turn, when it is set at an angle
         ("newline", False),         # text: holds a literal line break SVG will not honor
         ("tag", ""),                # shape: the element it came from (rect, polygon, ...)
         ("obstacle", False),        # shape: arrows and other shapes must keep off it
@@ -61,11 +61,12 @@ for _name, _default in Item.FIELDS:  # the defaults, on the class
 class DisplayList:
     """legibility: "all" when the figure's renderer says its default colors and sizes pass (the
     root's data-legibility), so the contrast and size checks judge every text; None judges only
-    text a stylesheet styled."""
-    __slots__ = ("width", "height", "items", "legibility")
+    text a stylesheet styled. kind: what the figure calls itself (aria-roledescription)."""
+    __slots__ = ("width", "height", "items", "legibility", "kind")
 
-    def __init__(self, width=0.0, height=0.0, items=None, legibility=None):
+    def __init__(self, width=0.0, height=0.0, items=None, legibility=None, kind=None):
         self.width, self.height, self.items, self.legibility = width, height, list(items or []), legibility
+        self.kind = kind
 
     def add(self, item):
         self.items.append(item)

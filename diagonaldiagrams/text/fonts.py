@@ -16,8 +16,8 @@ import struct
 import sys
 import zlib
 
-GENERIC = {"system-ui", "sans-serif", "serif", "monospace", "cursive", "fantasy", "ui-sans-serif", "ui-serif",
-           "ui-monospace", "ui-rounded", "-apple-system", "blinkmacsystemfont", "math", "emoji"}
+from .measure import GENERIC, families
+
 EXTENSIONS = (".ttf", ".otf", ".ttc", ".woff")
 
 
@@ -246,11 +246,6 @@ def index(dirs=None):
     except OSError:
         pass  # a read-only home: the index is rebuilt next time
     return fonts
-
-
-def families(spec):
-    """A CSS font-family value as a list of names, quotes removed."""
-    return [p.strip().strip("'\"") for p in str(spec or "").split(",") if p.strip()]
 
 
 _LOADED = {}

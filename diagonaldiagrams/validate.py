@@ -1,7 +1,9 @@
 """validate and infer."""
 import json, os
 from ._draw import ICONS
+from .errors import SpecError
 from ._issues import _FITS, _SPEC_KEYS, _vissue
+from ._output import emit
 from ._text import _wrap_px
 from .mermaid import load_spec
 from ._lazy import lazy
@@ -10,20 +12,20 @@ _validate_chart = lazy("diagonaldiagrams.charts.render", "_validate_chart")
 _validate_math_spec = lazy("diagonaldiagrams.charts.render", "_validate_math_spec")
 
 
+OWN_TYPES = ("spec", *_SPEC_KEYS, "iso", "mermaid", "scatter", "bar", "line", "geo")  # every other type is a chart kind
+
+
 def do_validate(args):
-    vtype = getattr(args, "type", None) or "scatter"
+    vtype = args.type or "scatter"
     kind = vtype if vtype in ("flow", "arch", "seq", "schema") else None  # a diagram spec of that kind
-    roles = {f: getattr(args, f, None) for f in ("size", "label", "parent", "val", "a", "b", "lo", "hi")}
-    errors, warnings = _validate_target(args.target, vtype, args.x, args.y, args.group, args.facet, kind=kind,
-                                        roles=roles)
-    ok = not errors
-    print(json.dumps({"ok": ok, "errors": errors, "warnings": warnings}, indent=2))
-    return 0 if ok else 1
-
-
-def _chart_kinds():
-    from .charts.catalog import _CHART_BLURB
-    return _CHART_BLURB
+    roles = {f: getattr(args, f) for f in ("size", "label", "parent", "val", "a", "b", "lo", "hi")}
+    x, y = args.x, args.y
+    if vtype == "bar":  # the names bar and geo give their columns
+        x, y = args.cat or x, args.val or y
+    elif vtype == "geo":
+        x, y = args.lon or x, args.lat or y
+    errors, warnings = _validate_target(args.target, vtype, x, y, args.group, args.facet, kind=kind, roles=roles)
+    return emit({"ok": not errors, "errors": errors, "warnings": warnings})
 
 
 def _validate_target(target, vtype="scatter", x=None, y=None, group=None, facet=None, kind=None, unbounded=False,
@@ -34,7 +36,7 @@ def _validate_target(target, vtype="scatter", x=None, y=None, group=None, facet=
     args = SimpleNamespace(target=target, type=vtype, x=x, y=y, group=group, facet=facet, no_budget=unbounded,
                            **(roles or {}))
     errors, warnings = [], []
-    if vtype in ("terrain", "print"):
+    if vtype not in OWN_TYPES:  # a chart kind, or one that was removed: that says what to use
         _validate_chart(vtype, target, args, errors, warnings)
         return errors, warnings
     if not os.path.isfile(target):
@@ -45,74 +47,12 @@ def _validate_target(target, vtype="scatter", x=None, y=None, group=None, facet=
             return check(load_spec(target, "iso"))
         except ValueError as e:  # JSON's errors are ValueErrors
             return [{"msg": f"bad JSON: {e}", "fix": "strict JSON: double quotes, no trailing commas, no comments"}], []
-    if vtype != "spec" and vtype in _chart_kinds():  # a diagram spec never loads the chart catalog
-        _validate_chart(vtype, args.target, args, errors, warnings)
-        return errors, warnings
-    if args.target.endswith(".csv"):
-        import csv as _csv
+    if vtype == "geo" or args.target.endswith(".csv"):
+        from .plots import check_table
         try:
-            with open(args.target, newline="", encoding="utf-8") as f:
-                rd = _csv.DictReader(f)
-                cols, rows = rd.fieldnames or [], list(rd)
-        except (FileNotFoundError, UnicodeDecodeError) as e:
-            return [{"msg": f"unreadable CSV {args.target}: {e}", "fix": "save it as UTF-8 with a header row"}], []
-        if not cols:
-            errors.append({"msg": "no header row"})
-        else:
-            vtype = getattr(args, "type", "scatter") or "scatter"
-            if vtype == "bar":
-                cat, val = args.x, args.y
-                if cat and cat not in cols:
-                    _vissue(errors, warnings, "E", f"category column '{cat}' not in {cols}", f"use one of {cols}")
-                if val and (val not in cols or not all(_numok(r.get(val, "")) for r in rows[:50] if (r.get(val) or "") != "")):
-                    _vissue(errors, warnings, "E", f"value column '{val}' missing or non-numeric", "pick a numeric column")
-                if cat in (cols or []) and len({r[cat] for r in rows}) > 12:
-                    warnings.append({"msg": f"{len({r[cat] for r in rows})} categories > 12", "fix": "sort top-11 + Other"})
-                if len(rows) > 24:
-                    warnings.append({"msg": f"{len(rows)} bars > 24", "fix": "aggregate or top-N"})
-            elif vtype == "geo":
-                lon, lat = args.x, args.y
-                if not lon:
-                    lon = next((c for c in cols if c.lower() in ("lon", "lng", "long", "longitude")), None)
-                if not lat:
-                    lat = next((c for c in cols if c.lower() in ("lat", "latitude")), None)
-                if not lon or lon not in cols or not lat or lat not in cols:
-                    _vissue(errors, warnings, "E", f"need lat and lon columns, got {cols}", "pass --x lon --y lat")
-                else:
-                    bad = 0
-                    for row in rows:
-                        try:
-                            la, lo = float(row[lat]), float(row[lon])
-                            if not (-90 <= la <= 90 and -180 <= lo <= 180):
-                                bad += 1
-                        except (TypeError, ValueError):
-                            bad += 1
-                    if bad:
-                        _vissue(errors, warnings, "E", f"{bad} rows with bad lat/lon", "lat -90..90, lon -180..180")
-                    if len(rows) > 400:
-                        warnings.append({"msg": f"n={len(rows)} points", "fix": "aggregate to the area you want to show"})
-            elif vtype == "line":
-                if args.x and args.x not in cols:
-                    _vissue(errors, warnings, "E", f"x column '{args.x}' not in {cols}", f"use one of {cols}")
-                if args.y and (args.y not in cols or not all(_numok(r.get(args.y, "")) for r in rows[:50] if (r.get(args.y) or "") != "")):
-                    _vissue(errors, warnings, "E", f"y column '{args.y}' missing or non-numeric", "pick a numeric column")
-                if args.group and args.group in cols and len({r[args.group] for r in rows}) > 6:
-                    warnings.append({"msg": f"{len({r[args.group] for r in rows})} series > 6", "fix": "keep top series"})
-                if len(rows) > 400:
-                    warnings.append({"msg": f"n={len(rows)} points, over budget", "fix": "downsample or facet"})
-            else:
-                for c in (args.x, args.y):
-                    if c and c not in cols:
-                        _vissue(errors, warnings, "E", f"column '{c}' not in {cols}", f"use one of {cols}")
-                num = [c for c in cols if all(_numok(r.get(c, "")) for r in rows[:50] if r.get(c, "") != "")]
-                if len(num) < 2:
-                    _vissue(errors, warnings, "E", f"need 2 numeric cols, found {num}", "check delimiter/headers")
-                if len(rows) > 400:
-                    warnings.append({"msg": f"n={len(rows)}: drawn as small dots" + (", 5,000 of them sampled" if len(rows) > 5000 else ""),
-                                     "fix": "aggregate or --facet split if the cloud hides the pattern"})
-                for c in (args.group, args.facet):
-                    if c and c in cols and len({r[c] for r in rows}) > 8:
-                        warnings.append({"msg": f"'{c}' has {len({r[c] for r in rows})} distinct values", "fix": "keep top-7 + Other"})
+            check_table(vtype, args.target, args.x, args.y, args.group, args.facet, warnings)
+        except SpecError as e:
+            _vissue(errors, warnings, "E", e.msg, e.fix)
     else:
         try:
             spec = load_spec(args.target, kind)
@@ -154,7 +94,7 @@ def _json_where(e):
 
 
 def _validate_spec_dict(spec, errors, warnings, kind=None):
-    """Shared diagram-spec checks for `validate` + `doc`. Appends E/W dicts."""
+    """The checks on a diagram spec: appends each finding to errors or warnings."""
     if not _structure_ok(spec, errors, warnings, kind):
         return
     if isinstance(spec, dict) and (spec.get("style") is not None or any(
@@ -175,7 +115,7 @@ def _validate_spec_dict(spec, errors, warnings, kind=None):
             _vissue(errors, warnings, "W", f"{len(actors)} actors: past 6 a sequence gets hard to read", "split it into sub-sequences if it does; budget false hides this")
         if len(messages) > 16 and spec.get("budget", True) is not False:
             _vissue(errors, warnings, "W", f"{len(messages)} messages: past 16 a sequence gets hard to read", "keep the main exchange if it does; budget false hides this")
-        if sum(1 for a in actors if a.get("focal")) > 2:
+        if sum(1 for a in actors if a.get("focal")) > 2 and spec.get("budget", True) is not False:
             _vissue(errors, warnings, "E", "focal on >2 actors erases signal", "max 2 focal actors")
         for m in messages:
             for k in ("from", "to"):
@@ -188,7 +128,7 @@ def _validate_spec_dict(spec, errors, warnings, kind=None):
             _vissue(errors, warnings, "E", "duplicate table ids", "make table ids unique")
         if len(tables) > 6 and spec.get("budget", True) is not False:
             _vissue(errors, warnings, "W", f"{len(tables)} tables: past 6 a schema gets hard to read", "split it into views if it does; budget false hides this")
-        if sum(1 for t in tables if t.get("focal")) > 2:
+        if sum(1 for t in tables if t.get("focal")) > 2 and spec.get("budget", True) is not False:
             _vissue(errors, warnings, "E", "focal on >2 tables erases signal", "max 2 focal tables")
         for t in tables:
             cols = t.get("columns", [])
@@ -211,7 +151,22 @@ def _validate_spec_dict(spec, errors, warnings, kind=None):
                 if e.get(k) not in ids:
                     _vissue(errors, warnings, "E", f"an arrow {'starts at' if k == 'from' else 'goes to'} '{e.get(k)}', but there is no node with that id",
                             f"add a node with id '{e.get(k)}', or use one of: {', '.join(map(str, ids))}")
+        from .scene.normalize import CHOICES
+        directions, arrows = CHOICES["direction"], CHOICES["arrow"]
+        if spec.get("direction") is not None and str(spec["direction"]).upper() not in directions:
+            _vissue(errors, warnings, "E", f"direction is {json.dumps(spec['direction'])[:40]}, not one of {', '.join(directions)}",
+                    "TB runs top to bottom, LR left to right")
+        for i, e in enumerate(edges):
+            if e.get("arrow", "end") not in arrows:
+                _vissue(errors, warnings, "E", f"edges[{i}] arrow is {json.dumps(e['arrow'])[:40]}, not one of {', '.join(arrows)}",
+                        "end points at \"to\"; both has a head at each end; none has no head")
+            if not isinstance(e.get("hidden", False), bool):
+                _vissue(errors, warnings, "E", f"edges[{i}] hidden is {json.dumps(e['hidden'])[:40]}, not true or false",
+                        "true places the two nodes as if joined and draws nothing")
+        edges = [e for e in edges if e.get("hidden") is not True]  # what the reader sees
+        _parents(spec.get("groups") or [], errors, warnings)
         homes = {}
+        parents = {g.get("parent") for g in spec.get("groups") or [] if isinstance(g, dict)}
         for g in spec.get("groups") or []:
             if not isinstance(g, dict) or g.get("id") is None:
                 _vissue(errors, warnings, "E", f"group {g} has no id", 'write {"id": "core", "name": "Core", "nodes": ["a", "b"]}')
@@ -221,7 +176,7 @@ def _validate_spec_dict(spec, errors, warnings, kind=None):
             members = members or [n.get("id") for n in nodes if n.get("group") == g["id"]]
             if unknown:
                 _vissue(errors, warnings, "E", f"group '{g['id']}' names unknown nodes {unknown}", f"use ids from {ids}")
-            if not members:
+            if not members and g["id"] not in parents:
                 _vissue(errors, warnings, "E", f"group '{g['id']}' lists no nodes, so no frame is drawn",
                         'list its node ids: "nodes": ["a", "b"]')
             for m in members:
@@ -234,14 +189,14 @@ def _validate_spec_dict(spec, errors, warnings, kind=None):
                 _vissue(errors, warnings, "W", f"{len(nodes)} nodes: past 9 a figure gets hard to read", "split it into overview and detail views if it does; budget false hides this")
             if len(edges) > 12:
                 _vissue(errors, warnings, "W", f"{len(edges)} edges: past 12 a figure gets hard to read", "drop arrows the layout already shows if it does; budget false hides this")
-        if sum(1 for n in nodes if n.get("focal")) > 2:
+        if sum(1 for n in nodes if n.get("focal")) > 2 and spec.get("budget", True) is not False:
             _vissue(errors, warnings, "E", "focal on >2 nodes erases signal", "keep 1-2 focal, demote rest")
         from collections import Counter
         outdeg = Counter(e["from"] for e in edges if "from" in e)
         shapes = {n["id"]: n.get("shape", "rect") for n in nodes}
         for nid, deg in outdeg.items():
-            if shapes.get(nid) == "diamond" and deg > 3:
-                _vissue(errors, warnings, "E", f"diamond '{nid}' has {deg} exits", "nest diamonds")
+            if shapes.get(nid) == "diamond" and deg > 3 and spec.get("budget", True) is not False:
+                _vissue(errors, warnings, "W", f"decision '{nid}' has {deg} exits: past 3 it gets hard to read", "split it into two decisions if it does; budget false hides this")
         unlabeled = []
         for e in edges:
             if shapes.get(e.get("from")) == "diamond" and not e.get("label") and e.get("from") not in unlabeled:
@@ -250,12 +205,28 @@ def _validate_spec_dict(spec, errors, warnings, kind=None):
             warnings.append({"msg": f"unlabeled exit from diamond '{nid}'", "fix": "label Yes/No or condition"})
 
 
-def _numok(v):
-    import math
-    try:
-        return math.isfinite(float(v))
-    except (ValueError, TypeError):
-        return False
+_NAMES, _ENDS = (("label", "name"), ("title", "name"), ("text", "name")), (("source", "from"), ("target", "to"), ("name", "label"), ("text", "label"))
+# {list: the names other tools give a field, with the one it has here}
+OTHER_NAMES = {"nodes": _NAMES, "actors": _NAMES, "tables": _NAMES, "edges": _ENDS, "messages": _ENDS, "relations": _ENDS}
+
+
+def _parents(groups, errors, warnings):
+    """Each group's parent is another group, and none holds itself."""
+    up = {g["id"]: g.get("parent") for g in groups if isinstance(g, dict) and g.get("id") is not None}
+    for gid, parent in up.items():
+        if parent is None:
+            continue
+        if parent not in up:
+            _vissue(errors, warnings, "E", f"group '{gid}' has parent '{parent}', which is not a group",
+                    f"use a group id: {', '.join(map(str, up))}")
+            continue
+        seen = {gid}
+        while parent is not None and parent not in seen:
+            seen.add(parent)
+            parent = up.get(parent)
+        if parent == gid:
+            _vissue(errors, warnings, "E", f"group '{gid}' contains itself through its parents",
+                    "remove one parent so the groups form a tree")
 
 
 def _structure_ok(spec, errors, warnings, kind=None):
@@ -297,6 +268,11 @@ def _structure_ok(spec, errors, warnings, kind=None):
                 _vissue(errors, warnings, "E", f"{key}[{i}] is {json.dumps(it)[:40]}, not an object", f"write it as {eg}")
                 ok = False
                 break
+            other = next(((o, k) for o, k in OTHER_NAMES[key] if o in it and it.get(k) in (None, "")), None)
+            if other:
+                _vissue(errors, warnings, "E", f"{key}[{i}] has '{other[0]}', which is called '{other[1]}' here", f"rename '{other[0]}' to '{other[1]}' in every item of '{key}'")
+                ok = False
+                break
             miss = [k for k in need if k not in it or it[k] in (None, "")]
             if key in ("nodes", "actors", "tables") and miss == ["name"]:
                 continue  # a name falls back to the id
@@ -331,32 +307,27 @@ def _structure_ok(spec, errors, warnings, kind=None):
 
 
 def do_infer(args):
-    import csv as _csv
-    with open(args.target, newline="", encoding="utf-8") as f:
-        rd = _csv.DictReader(f)
-        cols, rows = rd.fieldnames or [], list(rd)
-    numeric = [c for c in cols if rows and all(_numok(r.get(c, "")) for r in rows[:50] if (r.get(c) or "") != "")]
+    from ._data import blank, number, read_csv
+    try:
+        cols, rows = read_csv(args.target)
+    except SpecError as e:
+        return emit({"ok": False, "errors": [{"msg": e.msg, "fix": e.fix}]})
+    numeric = [c for c in cols if not all(blank(r[c]) for r in rows) and all(number(r[c]) is not None for r in rows if not blank(r[c]))]
     cats = {}
     for c in cols:
         if c not in numeric:
             vals = sorted({r[c] for r in rows if r.get(c)})
             if 1 < len(vals) <= 12:
                 cats[c] = vals
-    err = next((c for c in cols if any(k in c.lower() for k in ("err", "sd", "_sd", "ci", "sem")) and c in numeric), None)
+    err = next((c for c in numeric if {"err", "error", "sd", "ci", "sem"} & set(c.lower().replace("-", "_").split("_"))), None)
     nums = [c for c in numeric if c != err]
     if len(nums) < 2:
-        print(json.dumps({"ok": False, "fix": "need 2 numeric columns", "columns": cols})); return 1
+        return emit({"ok": False, "errors": [{"msg": f"a scatter needs 2 numeric columns; found {len(nums)} in {', '.join(cols)}",
+                                                   "fix": "for one number per name use bar, for one over time use line"}]})
     ck = list(cats)
     group = ck[0] if ck and len(cats[ck[0]]) <= 8 else None
     facet = next((c for c in ck[1:] if len(cats[c]) <= 4), None)
-    name = os.path.splitext(os.path.basename(args.target))[0].replace("_", " ")
-    out = {"ok": True, "cmd": "scatter", "csv": args.target, "x": nums[0], "y": nums[1],
-           "title": name.capitalize(), "subtitle": "", "figure": "Fig. 1",
-           "xlabel": nums[0], "xunit": "", "ylabel": nums[1], "yunit": "",
-           "group": group, "yerr": err, "facet": facet, "source": os.path.basename(args.target),
-           "groups_found": {k: v for k, v in cats.items()},
-           "render": f"diagonaldiagrams scatter {args.target} --x {nums[0]} --y {nums[1]}"
-                     + (f" --group {group}" if group else "") + (f" --yerr {err}" if err else "")
-                     + (f" --facet {facet}" if facet else "") + " -o out/inferred.html",
-           "next": "edit title/subtitle/units, then validate + render"}
-    print(json.dumps(out, indent=2))
+    said = {"x": nums[0], "y": nums[1], "group": group, "yerr": err, "facet": facet}
+    flags = "".join(f' --{k} "{v}"' if " " in v else f" --{k} {v}" for k, v in said.items() if v)
+    return emit({"ok": True, "cmd": "scatter", **{k: v for k, v in said.items() if v}, "groups_found": cats,
+                      "render": f"diagonaldiagrams scatter {args.target}{flags} -o OUT.svg"})

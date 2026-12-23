@@ -7,7 +7,7 @@
   "kanban"
  ],
  "exit": 0,
- "html_sha256": "1b71bd0f3c0d00a5609a1b38fac4cb2b4af2d8044972d610940ab3fbeb55d9f2",
+ "html_sha256": "d3c880b0e7d2dd7aeb41867c45502eba4a6c7b1644daa41769303c20d6de5ff9",
  "receipt": {
   "a": null,
   "b": null,
@@ -35,6 +35,9 @@
  },
  "verdict": {
   "items": 3,
+  "layout": [
+   "row 1: Spec | Draw | Ship"
+  ],
   "ok": true
  }
 }

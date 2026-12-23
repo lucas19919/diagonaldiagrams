@@ -9,6 +9,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from diagonaldiagrams import paint  # noqa: E402
 from diagonaldiagrams.audit.checks import CHECKS  # noqa: E402
 from diagonaldiagrams.diagrams import render_flow  # noqa: E402
+from diagonaldiagrams.args import FORMATS  # noqa: E402
 from diagonaldiagrams.export import OUTPUTS  # noqa: E402
 from diagonaldiagrams.registry import Registry  # noqa: E402
 
@@ -16,7 +17,7 @@ from diagonaldiagrams.registry import Registry  # noqa: E402
 class Registries(unittest.TestCase):
     def test_the_built_ins_are_registered(self):
         self.assertEqual(paint.SHAPES.names(), ["rect", "oval", "diamond", "dot"])
-        self.assertEqual(OUTPUTS.names(), ["svg", "drawio", "excalidraw", "png", "pdf"])
+        self.assertEqual(sorted(OUTPUTS), sorted(FORMATS))
         self.assertEqual(CHECKS.names()[0], "text lines")
         self.assertIn("through", CHECKS.meta("arrows through boxes and labels")["codes"])
 

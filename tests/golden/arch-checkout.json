@@ -4,7 +4,7 @@
   "examples/checkout_platform.json"
  ],
  "exit": 0,
- "html_sha256": "f0be87b0dfdc19fd2cc397073a2bd12395230bb037c2a83738829df0d55724b1",
+ "html_sha256": "d61d6d26bcc81b6a4b116313cce009f228119db894295ca95da007ebb5d33d83",
  "receipt": {
   "auto": false,
   "cmd": "arch",
@@ -248,7 +248,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 14,
   "layout": [
    "row 1: Web app | Mobile app",
    "row 2: API gateway",

@@ -104,7 +104,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 5,
   "layout": [
    "actors: Caller | Doors | Grammar | Writer | DuckDB",
    "1. Caller -> Doors: act",

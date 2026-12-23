@@ -154,8 +154,12 @@ def to_v1(scene):
                 warn.append(_not_drawn(f"the figure's '{key}'", key))
             spec[key] = getattr(scene, key)
     if scene.layout not in (None, LAYOUTS[kind]):
-        warn.append(_not_drawn(f"the layout {scene.layout!r} (the {kind} preset lays out its own way until P4)", "layout"))
+        warn.append(_not_drawn(f"the layout {scene.layout!r} (the {kind} preset lays out its own way)", "layout"))
         spec["layout"] = scene.layout
+    if scene.direction is not None:
+        if kind not in ("flow", "arch"):
+            warn.append(_not_drawn(f"the direction (a {kind} has its own)", "direction"))
+        spec["direction"] = scene.direction
     if scene.legend != "auto":
         warn.append(_not_drawn("the legend setting", "legend"))
         spec["legend"] = scene.legend
@@ -284,6 +288,10 @@ def _v1_edges(edges):
                 d[key.rstrip("_")] = getattr(e, key)
         if e.order is not None:
             d["order"] = e.order
+        if e.arrow != "end":
+            d["arrow"] = e.arrow
+        if e.hidden:
+            d["hidden"] = True
         _scene_only(d, e, ("labels", "classes", "data", "style", "router", "route"))
         d.update(e.extra)
         out.append(d)

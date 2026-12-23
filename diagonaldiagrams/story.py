@@ -23,6 +23,7 @@ import copy
 import json
 import os
 
+from ._output import emit
 from .errors import SpecError
 
 DIM = 0.18          # a dimmed element's opacity
@@ -258,7 +259,7 @@ nav button:disabled{{opacity:.35;cursor:default}}
 </body></html>"""
 
 
-def _figure_input(story, base, out_base):
+def _figure_input(story, base, base_out):
     """(command, path) for the story's figure: its spec file, or an inline spec written beside the page."""
     fig = story["figure"]
     kind = str(fig.get("type") or "")
@@ -266,7 +267,7 @@ def _figure_input(story, base, out_base):
         raise SpecError(f"the figure's type is {kind!r}", f"use one of: {', '.join(KINDS)}, mermaid")
     spec = fig.get("spec") if fig.get("spec") is not None else fig.get("path")
     if isinstance(spec, (dict, list)):
-        path = out_base + ".figure.json"
+        path = base_out + ".figure.json"
         os.makedirs(os.path.dirname(os.path.abspath(path)) or ".", exist_ok=True)
         with open(path, "w", encoding="utf-8") as f:
             json.dump(spec, f, indent=1)
@@ -279,26 +280,6 @@ def _figure_input(story, base, out_base):
     return kind, path
 
 
-def _styles(paths):
-    """--style files as stylesheets, font paths resolved beside each file."""
-    sheets = []
-    for path in paths or []:
-        try:
-            with open(path, encoding="utf-8") as f:
-                sheet = json.load(f)
-        except (OSError, ValueError) as e:
-            raise SpecError(f"--style {path} can't be read: {e}",
-                            'pass a JSON stylesheet: {"tokens": {...}, "rules": {...}}') from None
-        if not isinstance(sheet, dict):
-            raise SpecError(f"--style {path} is not a JSON object",
-                            'write {"rules": {"node": {"stroke-width": 1}}}')
-        here = os.path.dirname(os.path.abspath(path))
-        fonts = {fam: f if os.path.isabs(f) else os.path.join(here, f)
-                 for fam, f in (sheet.get("fonts") or {}).items()}
-        sheets.append(dict(sheet, name=sheet.get("name") or os.path.basename(path), fonts=fonts))
-    return sheets
-
-
 def build(story_path, out, gif=None, video=None, view=None, fps=20, anim=None,
           corners="editorial", theme_file=None, styles=None):
     """Draws the story: its figure (OUT.figure.svg, .html and receipt, through the usual render), then
@@ -307,18 +288,18 @@ def build(story_path, out, gif=None, video=None, view=None, fps=20, anim=None,
     corners, theme_file and styles are the same flags a render takes, so a filmed figure matches a still.
     Returns the verdict."""
     from . import api
-    from ._output import FONT
+    from .config import read_sheet
+    from ._output import FONT, out_base
+    from .figures import draw_diagram
     from ._theme import get_theme
     from .mermaid import _mermaid_kind, load_spec
     from .style.styler import Styler
     story, base = read_story(story_path)
-    out_base, ext = os.path.splitext(out)
-    if ext.lower() not in (".html", ".htm", ".svg"):
-        out_base = out
-    kind, path = _figure_input(story, base, out_base)
+    base_out = out_base(out)
+    kind, path = _figure_input(story, base, base_out)
     theme = get_theme("editorial", theme_file)
-    sheets = _styles(styles)
-    argv = [kind, path, "-o", out_base + ".figure.svg"] + ([] if kind == "iso" else ["--corners", corners])
+    sheets = [read_sheet(path, "--style") for path in styles or []]
+    argv = [kind, path, "-o", base_out + ".figure.svg"] + ([] if kind == "iso" else ["--corners", corners])
     if theme_file:
         argv += ["--theme-file", theme_file]
     for style_path in styles or []:
@@ -328,29 +309,22 @@ def build(story_path, out, gif=None, video=None, view=None, fps=20, anim=None,
         fig = json.loads(text.strip().splitlines()[-1])
     except (ValueError, IndexError):
         fig = {"ok": False, "errors": [{"msg": (text + err).strip()[-400:] or f"exit {code}"}]}
-    if not os.path.isfile(out_base + ".figure.svg") or fig.get("stage") == "validate":
-        return {"ok": False, "stage": "figure", "errors": fig.get("errors") or [{"msg": "the figure was not drawn"}],
-                "next": "fix the figure's spec (the errors are its render's) and run the story again"}
+    if not os.path.isfile(base_out + ".figure.svg") or fig.get("stage") == "validate":
+        return {"ok": False, "stage": "figure", "errors": fig.get("errors") or [{"msg": "the figure was not drawn"}]}
     if kind == "mermaid":
         with open(path, encoding="utf-8") as f:
             kind = _mermaid_kind(f.read())
     spec = load_spec(path, kind)
     if kind == "iso":
-        from .iso import render as render_iso, styler
+        from .iso import styler
         sty = styler(spec, theme, sheets)
     else:
         sty = Styler(spec, kind, theme, corners, sheets)
     plan, warnings = frames(story, spec, kind, sty)
-    from .diagrams import render_arch, render_flow, render_schema, render_seq
-    draw = {"iso": lambda s: render_iso(s, theme, sheets=sheets),
-            "flow": lambda s: render_flow(s, corners=corners, theme=theme, sheets=sheets),
-            "arch": lambda s: render_arch(s, corners=corners, theme=theme, sheets=sheets),
-            "seq": lambda s: render_seq(s, corners=corners, theme=theme, sheets=sheets),
-            "schema": lambda s: render_schema(s, corners=corners, theme=theme, sheets=sheets)}[kind]
     from . import motion
     drawn, size, moves = [], None, {}
     for f in plan:
-        svg, W, H = draw(looked(spec, kind, f["looks"]))
+        svg, W, H = draw_diagram(kind, looked(spec, kind, f["looks"]), theme, corners, sheets)
         size = size or [W, H]
         v = story["views"][f["view"]]
         if v.get("motion") and f["view"] not in moves:  # one schedule per view: its frames share a layout
@@ -375,12 +349,11 @@ def build(story_path, out, gif=None, video=None, view=None, fps=20, anim=None,
     t = theme
     page = SHELL.format(title=esc(story.get("title") or "Story"), paper=t["paper"], ink=t["ink"], muted=t["muted"],
                         rule=t["rule"], accent=t["accent"], font=FONT, data=data, js=js, motion=motion_js)
-    html = out_base + ".html"
+    html = base_out + ".html"
     with open(html, "w", encoding="utf-8") as fh:
         fh.write(page)
     verdict = {"ok": bool(fig.get("ok")), "html": html, "frames": len(drawn),
-               "views": [{"id": v["id"], "title": v.get("title") or "", "steps": next(f["steps"] for f in drawn if f["view"] == i),
-                          "focus": bool(drawn[[f["view"] for f in drawn].index(i)]["viewBox"]),
+               "views": [{"id": v["id"], "steps": next(f["steps"] for f in drawn if f["view"] == i),
                           **({"motion": _moves(moves[i])} if moves.get(i) else {})} for i, v in enumerate(story["views"])],
                "figure": {k: fig[k] for k in ("svg", "ok", "errors", "warnings", "layout") if k in fig},
                **({"warnings": warnings} if warnings else {})}
@@ -422,11 +395,8 @@ def _film(story, drawn, moves, view, gif, video, fps, anim=None):
 
 def do_story(args):
     try:
-        out = build(args.story, args.o, gif=getattr(args, "gif", None), video=getattr(args, "video", None),
-                    view=getattr(args, "view", None), fps=getattr(args, "fps", 20), anim=getattr(args, "anim", None),
-                    corners=getattr(args, "corners", "editorial"), theme_file=getattr(args, "theme_file", None),
-                    styles=getattr(args, "style", None))
+        out = build(args.story, args.o, gif=args.gif, video=args.video, view=args.view, fps=args.fps, anim=args.anim,
+                    corners=args.corners or "editorial", theme_file=args.theme_file, styles=args.style)
     except SpecError as e:
         out = {"ok": False, "stage": "story", "errors": [{"msg": e.msg, "fix": e.fix}]}
-    print(json.dumps(out))
-    return 0 if out.get("ok") else 1
+    return emit(out)

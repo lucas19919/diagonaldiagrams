@@ -1,6 +1,7 @@
 """The layered layout kernel. Run: py -3 -m unittest discover tests/unit"""
 import itertools
 import os
+import subprocess
 import random
 import sys
 import unittest
@@ -75,6 +76,17 @@ class Ordering(unittest.TestCase):
         L.link("a", "d")
         L.link("b", "c")
         self.assertEqual(crossings(L), 1)
+
+
+class SameEveryRun(unittest.TestCase):
+    def test_rows_packed_for_a_fit_do_not_depend_on_the_hash_seed(self):
+        root = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+        code = ("import sys; sys.path[:0] = [sys.argv[1], sys.argv[1] + '/tests/fuzz']; import gen; "
+                "from diagonaldiagrams.diagrams import render_arch; s = gen.make('arch+', 3228, 53); "
+                "s['size'] = {'fit': 'page'}; sys.stdout.write(render_arch(s)[0])")
+        out = [subprocess.run([sys.executable, "-c", code, root], capture_output=True, check=True,
+                              env=dict(os.environ, PYTHONHASHSEED=seed)).stdout for seed in "12"]
+        self.assertEqual(out[0], out[1])
 
 
 class Tracks(unittest.TestCase):
@@ -164,6 +176,13 @@ class Layered(unittest.TestCase):
         self.assertLess(abs(w / h - 4 / 3) / (4 / 3), 0.5)
         nodes, edges = chain(6)
         self.assertFalse(self.check(nodes, edges, aspect=4 / 3).wrapped)
+
+    def test_arrows_that_pass_whole_columns_of_a_wrapped_chain_keep_right_angles(self):
+        for n in range(12, 31, 2):  # a loop from near the end to near the start, and a skip beside it
+            nodes, edges = chain(n, back=[(n - 2, 1), (0, n - 3)])
+            for back in ("side", "ports"):
+                self.check(nodes, edges, aspect=4 / 3, back=back)
+        self.assertTrue(self.check(*chain(24, back=[(22, 1)]), aspect=4 / 3).wrapped)
 
     def test_a_wrap_never_leaves_one_column_tall_beside_slivers(self):
         from diagonaldiagrams.layout import wrap
@@ -259,7 +278,7 @@ class SchemaPlaces(unittest.TestCase):
 
 class LabelsModule(unittest.TestCase):
     def test_longest_segment_and_place_label(self):
-        from diagonaldiagrams.route import LabelPlacer, label_box, longest_segment, place_label
+        from diagonaldiagrams.route.labels import label_box, longest_segment, place_label
         pts = [(0, 0), (0, 100), (200, 100)]
         mx, my, vert = longest_segment(pts)
         self.assertEqual((mx, my, vert), (100.0, 100, False))
@@ -267,10 +286,6 @@ class LabelsModule(unittest.TestCase):
         box = label_box(lx, ly, "status", v, flip)
         self.assertGreater(box[2], box[0])
         self.assertGreater(box[3], box[1])
-
-        placer = LabelPlacer()
-        lx2, ly2, v2, flip2 = placer.place("status", pts)
-        self.assertEqual(len(placer.placed), 1)
 
 
 class FuzzRegressions(unittest.TestCase):
@@ -325,6 +340,12 @@ class FuzzRegressions(unittest.TestCase):
 
     def test_lanes_inside_sibling_frames(self):
         self.check("flow", 330, 71)  # the frames took their members' lane hints and broke their own order
+
+    def test_two_trunks_trading_columns_beside_a_third_run(self):
+        self.check("flow", 103682, 199)  # the rule given up was not the loosest, so two climbs shared a line
+
+    def test_two_labelled_arrows_there_and_back_between_stacked_boxes(self):
+        self.check("arch", 159929, 32)  # the second label found no height clear of the first
 
     def test_three_long_arrows_passing_columns_round_in_one_gap(self):
         self.check("flow", 634, 167)  # no order of tracks kept them apart, so two shared a line

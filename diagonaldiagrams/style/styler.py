@@ -174,6 +174,10 @@ class Styler:
 
     def _font(self, text_style):
         """(the font file measuring this text, or None; a named family that wasn't found, or None)."""
+        from ..text.measure import GENERIC, families
+        names = families(text_style.get("font-family"))
+        if not names or names[0].lower() in GENERIC:
+            return None, None  # the default stack, so the font reader needn't load
         from ..text.fonts import FontError, find
         weight = str(text_style.get("font-weight") or "400")
         weight = 700 if weight == "bold" else int(weight) if weight.isdigit() else 400

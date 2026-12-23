@@ -6,7 +6,7 @@ and applies on top of it: its policy and limits can only be added to, never lift
 
     [style]
     sheets = ["brand/house.json"]   # every figure, below --style
-    policy = "brand/policy.json"    # locked: the top of the cascade (5.1, layer 8)
+    policy = "brand/policy.json"    # locked: nothing overrides it
     [palette]
     allowed = ["#0f172a", "#7c3aed", "accent"]   # colors and tokens a figure may use
     [fonts]
@@ -15,22 +15,19 @@ and applies on top of it: its policy and limits can only be added to, never lift
     [defaults]
     theme = "ink"
     corners = "rounded"
-    [toolkits]
-    enabled = []                    # read from P5 on
-    [icons]
-    dirs = []                       # read from P8 on
 
 Paths are relative to the file that names them.
 """
 import json
 import os
 
+from ._theme import CORNERS, THEMES
 from .errors import SpecError
 
 NAME = "diagonaldiagrams.toml"
 ENV = "DIAGONALDIAGRAMS_ORG_CONFIG"
-KNOWN = {"style": {"sheets", "policy"}, "palette": {"allowed"}, "fonts": {"allowed", "files", "dirs"},
-         "defaults": {"theme", "corners"}, "toolkits": {"enabled"}, "icons": {"dirs"}}
+KNOWN = {"style": {"sheets", "policy"}, "palette": {"allowed"}, "fonts": {"allowed", "files"},
+         "defaults": {"theme", "corners"}}
 
 
 class Config:
@@ -43,8 +40,16 @@ class Config:
         self.font_files = {}       # family -> font file
         self.defaults = {}
 
-    def all_sheets(self):
-        return self.sheets + [dict(p, policy=True) for p in self.policies]
+    def off_palette(self, path, theme):
+        """An issue for each color a --theme-file sets that the palette doesn't allow. (off_brand judges
+        stylesheets; a theme file changes the tokens under them.)"""
+        from .style.parse import color
+        base = THEMES[theme["_name"]] if theme.get("_name") in THEMES else THEMES["editorial"]
+        allowed = [color(c, {k.replace("_", "-"): v for k, v in base.items()}) for c in self.palette]
+        return [{"code": "off-brand", "msg": f"{path} sets {k} to {v}, which is not in the allowed palette",
+                 "fix": "use one of the palette's colors"}
+                for k, v in theme.items() if not k.startswith("_") and base.get(k) != v and isinstance(v, str)
+                and v.startswith(("#", "rgb")) and color(v, {}) not in allowed]
 
 
 def find(start=None):
@@ -71,7 +76,8 @@ def _read_toml(path):
         raise SpecError(f"{path} can't be read: {e}", "fix the TOML; see `describe style` for the keys", "bad-config") from None
 
 
-def _sheet(path, base, what):
+def read_sheet(path, what, base=""):
+    """A stylesheet file as a dict, its font files found beside it."""
     full = path if os.path.isabs(path) else os.path.join(base, path)
     try:
         with open(full, encoding="utf-8") as f:
@@ -111,9 +117,9 @@ def _apply(cfg, path, data):
                 raise SpecError(f"{path}: [{section}] has no key '{key}'", f"use: {', '.join(sorted(KNOWN[section]))}",
                                 "bad-config")
     style = data.get("style", {})
-    cfg.sheets += [_sheet(p, base, "a [style] sheet") for p in style.get("sheets", [])]
+    cfg.sheets += [read_sheet(p, "a [style] sheet", base) for p in style.get("sheets", [])]
     if style.get("policy"):
-        cfg.policies.append(_sheet(style["policy"], base, "the [style] policy"))
+        cfg.policies.append(read_sheet(style["policy"], "the [style] policy", base))
     allowed = data.get("palette", {}).get("allowed")
     if allowed is not None:
         mine = {str(c).strip().lower() for c in allowed}
@@ -124,4 +130,8 @@ def _apply(cfg, path, data):
         cfg.fonts = mine if cfg.fonts is None else cfg.fonts & mine
     for fam, f in (fonts.get("files") or {}).items():
         cfg.font_files[fam] = f if os.path.isabs(f) else os.path.join(base, f)
-    cfg.defaults.update(data.get("defaults", {}))
+    for key, value in data.get("defaults", {}).items():
+        words = tuple(THEMES) if key == "theme" else CORNERS
+        if value not in words:
+            raise SpecError(f"{path}: [defaults] {key} is '{value}'", f"use one of: {', '.join(words)}", "bad-config")
+        cfg.defaults[key] = value

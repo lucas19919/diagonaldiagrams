@@ -8,7 +8,7 @@
     py -3 tests/fuzz/run.py --strict              # exit 1 if any scene fails (CI runs it this way)
     py -3 tests/fuzz/run.py --fit column          # the same scenes drawn for a narrow column (--fit)
 
-Scene i uses seed BASE+i; kinds alternate and sizes cycle through the buckets, so the same
+Scene i uses seed BASE+i; kinds take turns and sizes cycle through the buckets, so the same
 arguments always render the same scenes. A failure is a render whose audit reports errors.
 A spec that fails validation is a generator bug and is counted apart.
 """
@@ -47,7 +47,7 @@ def render_one(kind, seed, size, work, fit=None):
         json.dump(spec, f)
     svg = os.path.join(work, f"{kind}-{seed}.svg")
     t0 = time.perf_counter()
-    code, out, err = golden.run_cli([kind, path, "-o", svg] + (["--fit", fit] if fit else []))
+    code, out, err = golden.run_cli([gen.COMMAND.get(kind, kind), path, "-o", svg] + (["--fit", fit] if fit else []))
     ms = (time.perf_counter() - t0) * 1000.0
     verdict = golden._last_json(out) or {}
     return spec, path, svg, ms, verdict, (out + err)

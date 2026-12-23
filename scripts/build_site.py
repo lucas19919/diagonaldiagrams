@@ -57,10 +57,10 @@ MEASURED = [
                       "--source", "medians, 2026-10-19. 5, 11 and 40 steps rank the same (docs/data/bench_speed_call.csv)."]),
     ("bench-quality", ["bar", "docs/data/bench_quality.csv", "--cat", "figure", "--val", "clearer", "--group", "against",
                         "--orientation", "h", "--unit", "%", "--ref", "50=even",
-                        "--title", "Judged clearer in 3 of 4 settings against each",
-                        "--subtitle", "Share of blind judgments that picked diagonaldiagrams as the clearer figure. Past the line, it won.",
+                        "--title", "Clearest on slides and flows, weakest on database diagrams",
+                        "--subtitle", "Share of blind judgments by two Claude models that picked diagonaldiagrams. Past the line, it won.",
                         "--ylabel", "Judged clearer",
-                        "--source", "two judges, both orders. 124 judgments a tool on a slide, 16 for column flows, 8 for each architecture row."]),
+                        "--source", "bench/quality. Judgments a tool: 124 on a slide, 16 for flows, 8 for each architecture row, 20 for the last two."]),
 ]
 
 

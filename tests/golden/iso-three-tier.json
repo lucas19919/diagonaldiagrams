@@ -12,7 +12,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 9,
   "layout": [
    "layer 1 Edge: CDN | Load balancer | Firewall",
    "layer 2 Application: Web app | API | Worker",

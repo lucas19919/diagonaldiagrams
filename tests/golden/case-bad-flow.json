@@ -17,7 +17,6 @@
     "msg": "focal on >2 nodes erases signal"
    }
   ],
-  "next": "fix the spec or flags and run the same command again; nothing was drawn",
   "ok": false,
   "stage": "validate",
   "warnings": [

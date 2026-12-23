@@ -110,7 +110,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 6,
   "layout": [
    "row 1: Push",
    "row 2: CI tests",

@@ -12,7 +12,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 12,
   "layout": [
    "layer 1 Clients: Web chat | Mobile app | Email intake",
    "layer 2 Agent runtime: Gateway | Agent loop | Memory",

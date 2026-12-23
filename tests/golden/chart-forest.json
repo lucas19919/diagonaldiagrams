@@ -7,7 +7,7 @@
   "forest"
  ],
  "exit": 0,
- "html_sha256": "98c5e5599440c611de23584ec60bfac4b30d3df82293629723f18cdbedda13bb",
+ "html_sha256": "2a507e5cdd4dddcccbce5d8afdefd4a6bb5fdeca4d9fa557c9dfb7c8c3c212d6",
  "receipt": {
   "a": null,
   "b": null,
@@ -35,12 +35,6 @@
  },
  "verdict": {
   "items": 2,
-  "ok": true,
-  "warnings": [
-   {
-    "fix": "verify intended; ratio data floors at 0",
-    "msg": "negative ticks ['-2', '-1']"
-   }
-  ]
+  "ok": true
  }
 }

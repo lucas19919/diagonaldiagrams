@@ -116,11 +116,8 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 9,
   "layout": [
-   "row 1: Your agent describes the diagram",
-   "row 2: Check the description",
-   "row 3: Makes sense? (decision)",
+   "rows 1-3: Your agent describes the diagram / Check the description / Makes sense? (decision)",
    "row 4: Lay out and draw | Tell the agent what to fix",
    "row 5: Check the drawing",
    "row 6: Anything overlapping? (decision)",

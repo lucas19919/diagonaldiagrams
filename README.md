@@ -17,8 +17,7 @@ diagonaldiagrams is a Python library and MCP server that lets an AI agent draw d
 
 ```text
 $ diagonaldiagrams mermaid flow.mmd -o flow.svg
-{"ok": true, "svg": "flow.svg", ..., "items": 3,
- "layout": ["row 1: Start", "row 2: Ready? (decision)", "row 3: Done"]}
+{"ok": true, "svg": "flow.svg", "layout": ["rows 1-3: Start / Ready? (decision) / Done"]}
 ```
 
 When `ok` is `false`, each error comes with a `fix`.
@@ -63,7 +62,7 @@ Claude Desktop can also open the `.mcpb` file from the [latest release](https://
 | `iso` | JSON | A layer stack in isometric 3D, with links between layers |
 | `bar`, `line`, `scatter` | CSV | A comparison, a trend, a relationship |
 | `geo` | CSV or GeoJSON | Places on a built-in coastline |
-| `chart <type>` | CSV or JSON | About 60 more |
+| `chart <kind>` | CSV or JSON | 35 more: pie, heatmap, sankey, gantt, treemap, radar, math and others |
 
 - `describe <type>` prints the spec shape for any figure type.
 - `--fit column` sizes a figure for a README or docs page. `slide` is the default, and `page` is for print.
@@ -75,8 +74,8 @@ Claude Desktop can also open the `.mcpb` file from the [latest release](https://
 Measured on 2026-10-19 against [Mermaid CLI](https://github.com/mermaid-js/mermaid-cli) and [Pele](https://pele.run), on version 0.8.0, with the same four flowcharts of 5 to 40 steps.
 
 - **Speed.** A 20-step flowchart takes 152 ms, about 15 times faster than Mermaid CLI (2,340 ms) and about 1.5 times slower than Pele (101 ms).
-- **Tokens.** An agent used 4.4k to 6.4k tokens per figure at every size. At 5 to 20 steps Pele and Mermaid CLI used fewer (1.3k to 4.0k). At 40 steps diagonaldiagrams used 6.4k, Pele 6.3k and Mermaid CLI 15.4k. This is two runs, so treat it as a small sample.
-- **Quality.** In blind pairs, diagonaldiagrams was judged clearer than Pele 85% of the time and than Mermaid CLI 97% of the time on slide-sized figures. It lost where an architecture translated from Mermaid was sized for a narrow column: 0 of 8 against Pele.
+- **Tokens.** An agent used 4.4k to 6.4k tokens per figure at every size. At 5 to 20 steps Pele and Mermaid CLI used fewer (1.3k to 4.0k). At 40 steps diagonaldiagrams used 6.4k, Pele 6.3k and Mermaid CLI 15.4k. Two runs a size, so a small sample.
+- **Quality.** Two Claude models judged blind pairs; no person has checked them yet. They found diagonaldiagrams clearer than Pele 85% of the time and than Mermaid CLI 97% of the time on slides. In a narrow column it won every flowchart, but lost most database diagrams (3 of 20 against Pele, 5 of 20 against Mermaid CLI) and architecture translated from Mermaid (0 of 8 against Pele).
 
 The full tables, the method and the scripts to rerun them are in [`bench/`](https://github.com/lucas19919/diagonaldiagrams/tree/master/bench).
 

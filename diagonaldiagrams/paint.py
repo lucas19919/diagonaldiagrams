@@ -22,8 +22,9 @@ also carries attach: the node and port at each end, written as data-from-port an
 """
 import re
 
-from ._draw import ICONS, _bold, _diamond_h, _frame_box, _label_box, _pill_w, box_text, corner_rx, diamond_text
+from ._draw import ICONS, _bold, _diamond_h, box_text, corner_rx, diamond_text
 from . import deco
+from .route.labels import label_box, pill_width
 from .text.markup import plain
 from .registry import Registry
 from ._text import _text_w, _wrap
@@ -108,14 +109,6 @@ class Element:
             elif self.owner or self.role in _DECOR:
                 out["aria-hidden"] = "true"
         return out
-
-    def etree(self, aria=False):
-        """This element as an ElementTree element, equal to what parsing svg() would give."""
-        import xml.etree.ElementTree as ET
-        node = ET.Element(self.tag, self.values(aria))
-        node.text = self.text or None
-        node.extend(c.etree() for c in self.children)
-        return node
 
     def svg(self, aria=False):
         self.written = self.values(aria)
@@ -257,12 +250,14 @@ class Drawing:
     paint order, the projection (None in 2D), and its kind ("flow diagram"), which makes it a
     navigable graphics document rather than a single image (None: role="img", as charts are).
     legible: its default colors and sizes pass the legibility checks, so it writes
-    data-legibility="all" and the audit judges every text, not only those a stylesheet styled."""
-    __slots__ = ("width", "height", "title", "desc", "items", "projection", "kind", "legible", "written")
+    data-legibility="all" and the audit judges every text, not only those a stylesheet styled.
+    direction: the way a flow or arch runs, written as data-direction when it isn't top to bottom."""
+    __slots__ = ("width", "height", "title", "desc", "items", "projection", "kind", "legible", "direction", "written")
 
-    def __init__(self, width, height, title="", desc="", items=None, projection=None, kind=None, legible=False):
+    def __init__(self, width, height, title="", desc="", items=None, projection=None, kind=None, legible=False, direction=None):
         self.width, self.height, self.title, self.desc = width, height, title, desc
         self.items, self.projection, self.kind, self.legible = list(items or []), projection, kind, legible
+        self.direction = direction if direction != "TB" else None
         self.written = None  # the text svg() last wrote
 
     def _items(self):
@@ -283,25 +278,14 @@ class Drawing:
 
     def _root(self):
         role = (f'role="graphics-document" aria-roledescription="{_attr(self.kind)}"' if self.kind else 'role="img"')
-        return role + (' data-legibility="all"' if self.legible else "")
+        return (role + (' data-legibility="all"' if self.legible else "")
+                + (f' data-direction="{self.direction}"' if self.direction else ""))
 
     def add(self, *elements):
         self.items.extend(elements)
 
     def insert(self, index, elements):
         self.items[index:index] = list(elements)
-
-    def etree(self):
-        """The drawing as an element tree, for the audit (D5: nothing re-parses its own SVG). It holds
-        what svg() would write, after the projection stage."""
-        import xml.etree.ElementTree as ET
-        root = ET.Element("svg", {"viewBox": f"0 0 {fmt(self.width)} {fmt(self.height)}", "width": fmt(self.width)})
-        if self.legible:
-            root.set("data-legibility", "all")
-        ET.SubElement(root, "title").text = self.title or None
-        ET.SubElement(root, "desc").text = self.desc or None
-        root.extend(e.etree(bool(self.kind)) for e in self._items())
-        return root
 
     def svg(self):
         head = (f'<svg xmlns="http://www.w3.org/2000/svg" {self._root()} viewBox="0 0 {fmt(self.width)} {fmt(self.height)}" '
@@ -328,6 +312,8 @@ class Drawing:
         attrib = {"role": "graphics-document", "aria-roledescription": str(self.kind)} if self.kind else {"role": "img"}
         if self.legible:
             attrib["data-legibility"] = "all"
+        if self.direction:
+            attrib["data-direction"] = self.direction
         attrib["viewBox"], attrib["width"] = f"0 0 {fmt(self.width)} {fmt(self.height)}", fmt(self.width)
         for k, v in attrib.items():
             if "\n" in v or "\t" in v:
@@ -346,7 +332,11 @@ def paper(t, W, H, fill=None):
 
 
 def _head(mid, fill):
-    """An arrowhead 10 by 7, its back notched a little, its tip just past the end of the line."""
+    """An arrowhead 10 by 7, its back notched a little, its tip just past the end of the line. An id
+    ending in -back is the head at a line's start, pointing the other way."""
+    if mid.endswith("-back"):
+        return el("marker", id=mid, markerWidth=10, markerHeight=7, refX=1, refY=3.5, orient="auto",
+                  markerUnits="userSpaceOnUse", children=[el("polygon", points="10 0,0 3.5,10 7,8 3.5", fill=fill)])
     return el("marker", id=mid, markerWidth=10, markerHeight=7, refX=9, refY=3.5, orient="auto",
               markerUnits="userSpaceOnUse", children=[el("polygon", points="0 0,10 3.5,0 7,2 3.5", fill=fill)])
 
@@ -568,29 +558,29 @@ def dot(t, cx, cy, nid=None, st=None):
     """A merge point."""
     fill = st["fill"] if st else t["ink"]
     return [el("circle", owner=nid or "", role="node.shape", cx=cx, cy=cy, r=4, fill=fill)]
-def edge_path(d, color, marker, owner="", dashed=False, attrs=None, width=1.8, dash=None):
+def edge_path(d, color, marker, owner="", dashed=False, attrs=None, width=1.8, dash=None, arrow="end"):
     """An arrow's line; attrs are its data-* attributes (from, to, label). dash is a dash list from
-    the style (stroke-dasharray); dashed alone draws v1's 5,4."""
+    the style (stroke-dasharray); dashed alone draws v1's 5,4. arrow: which ends have a head, "end",
+    "both" or "none"."""
     pattern = ",".join(fmt(v) for v in dash) if dash else ("5,4" if dashed else None)
     return el("path", owner=owner, role="edge.path", d=d, fill="none", stroke=color, stroke_width=width,
-              stroke_dasharray=pattern, marker_end=f"url(#{marker})", **(attrs or {}))
+              stroke_dasharray=pattern, marker_start=f"url(#{marker}-back)" if arrow == "both" else None,
+              marker_end=f"url(#{marker})" if arrow != "none" else None, **(attrs or {}))
+
+
 def tail(x, y, side, color, owner=""):
     """The small dot where an arrow leaves its box."""
     vx, vy = {"n": (0, -1), "s": (0, 1), "e": (1, 0), "w": (-1, 0)}[side]
     return el("circle", owner=owner, role="edge.tail", cx=x + vx * 7, cy=y + vy * 7, r=2.7, fill=color)
 
 
-def arrow_label(t, mx, ay, text, vertical=False, flip=False, owner="", st=None, pill=None, w=None, gap=None):
+def arrow_label(t, mx, ay, text, vertical=False, flip=False, owner="", st=None, pill=None, w=None, gap=8):
     """A label off the shaft, on a paper pill, so it does not cut the arrow. st is the edge's
     ::label style; text arrives already transformed (the placement measured it). w and gap: the pill's
-    width and its distance from the arrow (route.labels), when the label hugs its arrow; else v1's."""
+    width and its distance from the arrow (route.labels)."""
     st = st or {"font-size": 10, "font-family": MONO, "color": t["muted"]}
-    if w is None:
-        x0, y0, _, _ = _label_box(mx, ay, text, vertical, flip)
-        w = _pill_w(text)
-    else:
-        from .route.labels import label_box
-        x0, y0, _, _ = label_box(mx, ay, text, vertical, flip, w, gap)
+    w = pill_width(text) if w is None else w
+    x0, y0, _, _ = label_box(mx, ay, text, vertical, flip, w, gap)
     return [el("rect", owner=owner, role="edge.label.pill", x=x0, y=y0, width=w, height=16, rx=2, fill=pill or t["paper"]),
             el("text", text, owner=owner, role="edge.label", x=x0 + w / 2, y=y0 + 12, data_shaping=_shaping(text),
                font_size=st["font-size"],
@@ -806,26 +796,25 @@ def frame_title(g, ts):
     return label, _text_w(label, ts["font-size"], True) + 0.4 * len(label)
 
 
-def group_frames(t, groups, pos, avoid=(), style_of=None, boxes=None):
+def group_frames(t, groups, pos, avoid=(), style_of=None, *, boxes):
     """A frame behind each group's members. Its name goes in the top corner (left, else right)
     that no arrow crosses; avoid holds the arrows' segment boxes. style_of(gid) gives a group's
-    computed style (Styler.group). boxes: {group id: (x0, y0, x1, y1)} when a layout placed the
-    frames; otherwise each frame is drawn around its members."""
+    computed style (Styler.group). boxes: {group id: (x0, y0, x1, y1)}, where the layout put them."""
     out = []
     for g in groups:
         gs = style_of(g["id"]) if style_of else {
             "fill": t["rule"], "stroke": t["muted"], "dasharray": [4, 3], "radius": 10,
             "title": {"font-size": 10, "font-weight": 600, "font-family": FONT, "color": t["muted"],
                       "text-transform": "uppercase"}}
-        f = boxes.get(g["id"]) if boxes is not None else _frame_box(g, pos)
-        if not f:
+        if g["id"] not in boxes:
             continue
-        x0, y0, x1, y1 = f
-        names = ", ".join(str(pos[m][2].get("name", m)) if m in pos else str(m) for m in g["members"])
+        x0, y0, x1, y1 = boxes[g["id"]]
+        names = ", ".join(str(pos[m][2].get("name", m)) if m in pos else str(m) for m in g["all"])
         out.append(el("rect", owner=g["id"], role="group.frame", x=x0, y=y0, width=x1 - x0, height=y1 - y0, rx=gs["radius"],
                       fill=gs["fill"], fill_opacity=".35", stroke=gs["stroke"], stroke_opacity=".55",
                       stroke_dasharray=",".join(fmt(v) for v in gs["dasharray"]) if gs["dasharray"] else None,
-                      data_group=g["id"], data_name=g["name"], data_members=",".join(g["members"]),
+                      data_group=g["id"], data_name=g["name"], data_members=",".join(g["all"]),
+                      data_parent=g.get("parent"),
                       a11y={"name": f"{g['name']}: {names}", "kind": "group"}))
         ts = gs["title"]
         label, lw = frame_title(g, ts)

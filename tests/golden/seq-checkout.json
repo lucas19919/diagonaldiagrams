@@ -107,7 +107,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 5,
   "layout": [
    "actors: Customer | Web App | API Gateway | Payment Svc | Postgres",
    "1. Customer -> Web App: Submit Order",

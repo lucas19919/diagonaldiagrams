@@ -45,9 +45,10 @@ def render_flow(spec, corners="editorial", auto=False, theme=None, sheets=(), em
     sentence = _phrases((bool(shapes - {"diamond", "oval", "dot"}), "box = step"), ("diamond" in shapes, "diamond = decision"),
                         ("oval" in shapes, "rounded = start or end"))
     min_w = _min_width(spec, t, sty, sentence)
-    dr, W, H, extra = _layered(spec, "flow", nodes, t, sty, corners, {"trunk": True, "straight": True, "rank_gap": 48.0, "min_width": min_w - 2 * MARGIN,
-                                                                      "prev": prev}, min_w, "flow diagram", info=info,
-                               legend=bool(sentence))
+    dr, W, H, extra = _layered(spec, "flow", nodes, t, sty, corners,
+                               {"direction": _direction(spec), "trunk": True, "straight": True, "rank_gap": 48.0,
+                                "min_width": min_w - 2 * MARGIN, "prev": prev},
+                               min_w, "flow diagram", info=info, legend=bool(sentence))
     _legend(dr, t, sty, W, H, extra, LEGEND_RULE, LEGEND_TEXT, sentence, spec)
     out = _as_svg((dr, W, H), sty, embed)
     return _narrower(out, spec, narrow, info,
@@ -117,18 +118,20 @@ def render_arch(spec, corners="editorial", theme=None, sheets=(), embed=False, p
     _even_widths(nodes, sty)
     edges = spec.get("edges", [])
     eids = edge_ids(edges)
-    http = _first(range(len(edges)), lambda i: str(edges[i].get("proto", "")).startswith("http"))
+    shown = [i for i, e in enumerate(edges) if not e.get("hidden")]
+    http = _first(shown, lambda i: str(edges[i].get("proto", "")).startswith("http"))
     focal_node = _first(nodes, lambda n: n.get("focal"))
-    focal_edge = _first(range(len(edges)), lambda i: edges[i].get("focal"))
+    focal_edge = _first(shown, lambda i: edges[i].get("focal"))
     hi = sty.node(focal_node["id"])["stroke"] if focal_node else (sty.edge(eids[focal_edge])["stroke"] if focal_edge is not None else None)
     sentence = _phrases(
         (http is not None, f"{paint.color_word(sty.edge(eids[http])['stroke'])} = HTTP call" if http is not None else ""),
-        (any(e.get("async") for e in edges), "dashed = sent in the background"),
+        (any(edges[i].get("async") for i in shown), "dashed = sent in the background"),
         (hi is not None, f"{paint.color_word(hi)} = highlighted" if hi else ""))
     min_w = _min_width(spec, t, sty, sentence)
-    dr, W, H, extra = _layered(spec, "arch", nodes, t, sty, corners, {"rank_gap": 64.0, "back": "ports", "balance": True, "min_width": min_w - 2 * MARGIN,
-                                                                      "prev": prev}, min_w, "architecture diagram", info=info,
-                               legend=bool(sentence))
+    dr, W, H, extra = _layered(spec, "arch", nodes, t, sty, corners,
+                               {"direction": _direction(spec), "rank_gap": 64.0, "back": "ports", "balance": True,
+                                "min_width": min_w - 2 * MARGIN, "prev": prev},
+                               min_w, "architecture diagram", info=info, legend=bool(sentence))
     _legend(dr, t, sty, W, H, extra, LEGEND_RULE, LEGEND_TEXT, sentence, spec)
     out = _as_svg((dr, W, H), sty, embed)
     return _narrower(out, spec, narrow, info,
@@ -148,15 +151,21 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
     edges = spec.get("edges", []) if edges is None else edges
     eids = edge_ids(edges)
     ids = {n["id"] for n in nodes}
+    across = options.get("direction") in ("LR", "RL")
     groups = _groups_of(spec, ids)
     head_els, head_h = paint.heading(t, spec.get("title") or "", spec.get("sub") or "", x=30, st=sty.figure(),
                                      eyebrow=spec.get("figure"))
     flat_room, label_w = {}, {}
     for i, e in enumerate(edges):  # a labelled arrow between neighbors in a layer needs room for its label
-        if e.get("label") and e.get("from") in ids and e.get("to") in ids:
+        if e.get("label") and e.get("from") in ids and e.get("to") in ids and not e.get("hidden"):
             ls = sty.edge(eids[i])["label"]
             label_w[eids[i]] = _label_w(paint.transformed(e["label"], ls), ls)
-            flat_room[(e["from"], e["to"])] = label_w[eids[i]] + 24
+            # across, boxes in a layer stand one over the other: the label needs its height between them,
+            # and two labels, there and back, twice that and air
+            back = (e["to"], e["from"]) in flat_room and e["to"] != e["from"]
+            flat_room[(e["from"], e["to"])] = (64 if back else 24) if across else label_w[eids[i]] + 24
+    if across and kind != "schema":
+        _side_room(nodes, [e for e in edges if not e.get("hidden")], options.get("trunk"))
     lnodes = []
     for n in nodes:
         d = {"id": n["id"], "w": n["_w"], "h": n["_h"], "shape": n["shape"]}
@@ -181,11 +190,18 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
             for key, at in zip(("from_at", "to_at"), (pins or {}).get(i, (None, None))):
                 if at is not None:
                     le[key] = at
+            if e.get("hidden"):
+                le["hidden"] = True
+            if e.get("arrow", "end") != "end":
+                le["apart"] = True
             ledges.append(le)
-    frames_in = [{"id": g["id"], "members": g["members"]} for g in groups]
+    frames_in = [{"id": g["id"], "members": g["members"], "parent": g["parent"]} for g in groups]
     aspect, most = _fit(spec)
     lay = dict(options, flat_room=flat_room, aspect=aspect, labels=label_w, margin=MARGIN,
                same_rank=[s for s in same if len(s) > 1])
+    if across and kind != "schema":  # a schema's columns stand evenly apart, as far as its widest label needs
+        lay["fold"] = True
+        lay["gap_room"] = {i: w + 36 for i, w in label_w.items()}
     if most:  # narrowed to fit: rows may hold one box, so each frame keeps room for its title
         lay["max_width"] = most - 2 * MARGIN
         lay["chrome"] = max(MARGIN, head_h + 12) + (64 if legend else MARGIN)  # the heading and legend
@@ -203,10 +219,10 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
     if info is not None:  # for the page and the verdict: each layer's boxes in order, and whether layers run across
         info["layers"] = [[it for it in layer if it in ids] for layer in res.layers]
         info["layers"] = [layer for layer in info["layers"] if layer]
-        info["across"] = str(options.get("direction", "TB")).upper() in ("LR", "RL")
+        info["across"] = across
         if res.wrapped:  # where the columns break: a layer that starts above the one before it begins one
-            k = 0 if info["across"] else 1
-            start = [min(res.pos[i][k] for i in layer) for layer in info["layers"]]
+            k, sign = 0 if across else 1, -1 if options.get("direction") in ("RL", "BT") else 1
+            start = [min(sign * res.pos[i][k] for i in layer) for layer in info["layers"]]
             breaks = [j for j in range(1, len(start)) if start[j] < start[j - 1]]
             info["columns"] = [(lo + 1, hi) for lo, hi in zip([0] + breaks, breaks + [len(start)])]
     notes = (spec.get("notes", []) or [])[:2]
@@ -223,11 +239,13 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
     if notes:
         low = max(low, top + 14 + max(0, len(notes) - 1) * 92 + 52)
         W += 200
+    if info is not None and most and W > most:  # wider than where it goes: the caller can say so
+        info["over"] = (W, int(most))
     H = int(low + (64 if legend else MARGIN))
     extra = _bottom(t, sty, spec, W)
     H += extra
     dr = paint.Drawing(W, H, spec.get("title", kind), spec.get("sub", spec.get("title", kind)), kind=label,
-                       legible=True)
+                       legible=True, direction=options["direction"] if kind != "schema" else None)
     dr.add(paint.paper(t, W, H, sty.figure()["paper"]), paint.marker_defs(t), *head_els)
     frame_at = len(dr.items)
     for nid, (cx, cy, n) in pos.items():
@@ -242,7 +260,7 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
         strips += [(x0, y0 - 1, x1, y0 + 1), (x0, y1 - 1, x1, y1 + 1), (x0 - 1, y0, x0 + 1, y1), (x1 - 1, y0, x1 + 1, y1)]
         strips.append((x0, y0, x1, y0 + 20))  # the title band
     edges_by_id = {eids[i]: (i, e) for i, e in enumerate(edges)}
-    drawn = []
+    drawn, both = [], {}  # both: stroke -> its arrowhead, for arrows with a head at each end
     for eid, r in routes.items():
         i, e = edges_by_id[eid]
         es = sty.edge(eid)
@@ -254,7 +272,9 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
             continue
         path = paint.edge_path(d, col, mid, eid, False,
                                {"data-from": e.get("from"), "data-to": e.get("to"), "data-label": e.get("label", ""),
-                                "data-id": eid}, width=es["stroke-width"], dash=es["dasharray"])
+                                "data-id": eid}, width=es["stroke-width"], dash=es["dasharray"], arrow=e.get("arrow", "end"))
+        if e.get("arrow") == "both":
+            both.setdefault(col, mid)
         path.a11y = {"name": _edge_name(pos, e), "kind": a11y_kind}
         path.attach = attach(e, r) if attach else {"from": {"node": e.get("from"), "port": r.sides[0]},
                                                      "to": {"node": e.get("to"), "port": r.sides[1]}}
@@ -262,7 +282,7 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
         if tails and e.get("from") != e.get("to") and es["computed"].get("marker-start") == "circle":
             dr.add(paint.tail(pts[0][0], pts[0][1], r.sides[0], col, eid))
         drawn.append((e, eid, es, pts, _seg_boxes(pts)))
-    _more_markers(dr, sty)
+    _more_markers(dr, sty, both)
     dr.insert(frame_at, paint.group_frames(t, groups, pos, [b for x in drawn for b in x[4]], style_of=sty.group,
                                            boxes=frames))
     # labels last, once every arrow is down: each keeps clear of boxes, frames, the labels placed and
@@ -276,7 +296,8 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
         text = paint.transformed(e["label"], es["label"])
         mx, my, vert = first_spot(pts, frames.values(), routes[eid].tooth)
         w = _label_w(text, es["label"])
-        lx, ly, vert, flip = place_label(mx, my, vert, text, pts, node_boxes + label_boxes + strips + canvas, others, w, GAP)
+        lx, ly, vert, flip = place_label(mx, my, vert, text, pts, node_boxes + label_boxes + strips + canvas, others, w, GAP,
+                                         rivals=[b for x in drawn if x[1] != eid for b in x[4]])
         box = label_box(lx, ly, text, vert, flip, w, GAP)
         dr.add(*paint.arrow_label(t, lx, ly, text, vertical=vert, flip=flip, owner=eid, st=es["label"],
                                   pill=_ground(box, es["paper"], frames, sty), w=w, gap=GAP))
@@ -385,20 +406,45 @@ def _narrower(out, spec, narrow, info, again):
     return other
 
 
-def _edge_name(pos, e, label=None):
+def _side_room(nodes, edges, trunk):
+    """Left to right, arrows meet a box's short sides: a box grows until each arrow on a side has a
+    place of its own there, 20 px from the next where it carries a label and 12 where not. trunk: the
+    arrows on a side share one place unless two carry labels or one has other ends (layered's ports)."""
+    sides = {}
+    for e in edges:
+        if e.get("from") != e.get("to"):
+            for end in ("from", "to"):
+                sides.setdefault((e.get(end), end), []).append(e)
+    for n in nodes:
+        for end in ("from", "to") if n["shape"] in ("rect", "oval") else ():
+            on = sides.get((n["id"], end), ())
+            told = [e for e in on if e.get("label")]
+            if not trunk or len(told) > 1 or any(e.get("arrow", "end") != "end" for e in on):
+                n["_h"] = max(n["_h"], 8 + 12 * len(on) + 8 * len(told))
+
+
+def _direction(spec):
+    """The way a flow or arch runs (spec direction): TB (top to bottom, the default), LR, BT or RL."""
+    d = str(spec.get("direction") or "TB").upper()
+    return d if d in ("TB", "LR", "BT", "RL") else "TB"
+
+
+def _edge_name(pos, e):
     """An arrow as a reader hears it: "Tests to Deploy: pass"."""
     def name(nid):
         return str(pos[nid][2].get("name", nid)) if nid in pos else str(nid)
-    text = e.get("label", "") if label is None else label
-    return f"{name(e.get('from'))} to {name(e.get('to'))}" + (f": {text}" if text else "")
+    word = {"both": "to and from", "none": "linked to"}.get(e.get("arrow"), "to")
+    return f"{name(e.get('from'))} {word} {name(e.get('to'))}" + (f": {e['label']}" if e.get("label") else "")
 
 
-def _more_markers(dr, sty):
-    """Arrowheads for the stroke colors the styles chose beyond the four default ones."""
-    if sty.extra_markers:
+def _more_markers(dr, sty, both=None):
+    """Arrowheads for the stroke colors the styles chose beyond the four default ones, and the
+    backward ones for arrows with a head at each end (both: {stroke: its arrowhead's id})."""
+    if sty.extra_markers or both:
         defs = next(e for e in dr.items if e.role == "figure.defs")
         known = {c.attrs.get("id") for c in defs.children}
         paint.add_markers(defs, {c: m for c, m in sty.extra_markers.items() if m not in known})
+        paint.add_markers(defs, {c: f"{m}-back" for c, m in (both or {}).items()})
 
 
 def _bottom(t, sty, spec, W):

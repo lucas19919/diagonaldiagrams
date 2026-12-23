@@ -25,15 +25,15 @@ It prints one JSON line.
 
 | Command | Input |
 | --- | --- |
-| `mermaid` | `flowchart`, `sequenceDiagram`, `erDiagram` |
+| `mermaid` | `flowchart`, `sequenceDiagram`, `erDiagram`; what can't be drawn as written is an error or a warning |
 | `flow`, `arch`, `seq`, `schema` | JSON. `describe <type>` prints the shape |
 | `iso` | JSON layers (top first), their items in rows, and links between layers: an isometric layer stack |
 | `bar`, `line`, `scatter` | CSV. `--cat`/`--val`, or `--x`/`--y`, and optional `--group` |
 | `geo` | CSV or GeoJSON, on a built-in coastline |
-| `chart <kind>` | About 60 more. `describe` lists them |
+| `chart <kind>` | Every other kind: sankey, gantt, heatmap and more. `describe` lists them |
 | `story` | One figure, several views. `--gif` films a view when ffmpeg is installed |
 | `apply` | A JSON patch into a spec, then draw again at the same `-o` path |
-| `export` | `png`, `pdf`, `drawio`, `excalidraw` from the receipt |
+| `export` | `png`, `pdf`, `svg`, `drawio` or `excalidraw`, from the `.graph.json` beside the figure |
 
 Titles state the finding. Blue is HTTP. Dashed is async. Coral marks at most two focal items.
 

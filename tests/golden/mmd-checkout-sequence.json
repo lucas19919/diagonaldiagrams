@@ -93,7 +93,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 5,
   "layout": [
    "actors: User | API Gateway | Auth | Orders | Payments",
    "1. User -> API Gateway: POST /checkout",

@@ -81,7 +81,7 @@ class ImportRules(unittest.TestCase):
         mods = modules()
         self.assertIn("errors", imports("scene.normalize", mods["scene.normalize"]))
         self.assertIn("inputs.v1", imports("apply", mods["apply"]))
-        self.assertIn("diagrams", imports("cli", mods["cli"]))
+        self.assertIn("diagrams", imports("figures", mods["figures"]))
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@
   "waterfall"
  ],
  "exit": 0,
- "html_sha256": "e0a4299e485f65aaa0b532843edbab02f15027524cb06c3f160f0b45bf0ece52",
+ "html_sha256": "7a36cf9129bdd9547b63bf97bbc0433cad645733833ecc72d849cb86a76f0a1a",
  "receipt": {
   "a": null,
   "b": null,
@@ -35,12 +35,6 @@
  },
  "verdict": {
   "items": 4,
-  "ok": true,
-  "warnings": [
-   {
-    "fix": "verify intended; ratio data floors at 0",
-    "msg": "negative ticks ['-2']"
-   }
-  ]
+  "ok": true
  }
 }

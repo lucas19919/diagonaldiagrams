@@ -41,15 +41,15 @@ All eight runs:
 | diagonaldiagrams | 43.8k | 69 | 9 | 7 min |
 | Mermaid CLI | 47.8k | 79 | 32 | 13 min |
 
-Pele cost the least, because the model already knows Mermaid and reads no skill. diagonaldiagrams stays about the same at every size. Of its tokens, about 1.4k a run is reading the skill. Mermaid CLI grows fastest, and at 40 steps most of its tokens are screenshots of a figure several thousand pixels tall. Every one of the 24 figures passed this audit. Two runs is a small sample: single runs differed by up to 3.5 times.
+Pele cost the least, because the model already knows Mermaid and reads no skill. diagonaldiagrams stays about the same at every size. Of its tokens, about 1.4k a run is reading the skill. Mermaid CLI grows fastest, and at 40 steps most of its tokens are screenshots of a figure several thousand pixels tall. Every one of the 24 figures passed this audit: 8 from each tool. Two runs is a small sample: single runs differed by up to 3.5 times.
 
 An earlier run, on 0.5.0 (2026-10-04), had different prompts and is not comparable. It is in [`docs/data/bench_tools.csv`](../docs/data/bench_tools.csv).
 
 ## Quality
 
-Blind pairs. Two judges, both orders, two questions: which is clearer, and which looks better. The chart is the share diagonaldiagrams won on clarity; past the 50% line it won.
+Blind pairs. The judges are two models, Claude Sonnet and Claude Opus; no person has checked their verdicts yet. Both orders, two questions: which is clearer, and which looks better. The chart is the share diagonaldiagrams won on clarity; past the 50% line it won.
 
-![Bar chart of the share of blind judgments calling diagonaldiagrams clearer, with a line at 50 percent. Against Pele: 85 percent on a slide, 100 for column flows, 75 for our architecture, 0 for architecture translated from Mermaid. Against Mermaid CLI: 97, 100, 88 and 50.](../docs/gallery/bench-quality.svg)
+![Bar chart of the share of blind AI judgments calling diagonaldiagrams clearer, with a line at 50 percent. Against Pele: 85 percent on a slide; in a column, 100 for flows, 75 for our architecture, 0 for architecture translated from Mermaid, 45 for sequences and 15 for database diagrams. Against Mermaid CLI: 97, 100, 88, 50, 90 and 25.](../docs/gallery/bench-quality.svg)
 
 | | vs Pele | vs Mermaid |
 | --- | ---: | ---: |
@@ -57,6 +57,8 @@ Blind pairs. Two judges, both orders, two questions: which is clearer, and which
 | In a column, flows, each of 5, 11, 20, 40 steps | 100% (16/16) | 100% (16/16) |
 | In a column, architecture we wrote | 75% (6/8) | 88% (7/8) |
 | In a column, that architecture translated from Mermaid | 0% (0/8) | 50% (4/8) |
+| In a column, sequences | 45% (9/20) | 90% (18/20) |
+| In a column, database diagrams | 15% (3/20) | 25% (5/20) |
 
 The column numbers are after `--fit column`, which keeps a README column near full-size text. The translated-architecture loss is one figure: the agent platform won 4 of 4 against Mermaid, and the checkout groups won none against either tool.
 

@@ -87,7 +87,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 4,
   "layout": [
    "row 1: Web App",
    "row 2: API | Auth",

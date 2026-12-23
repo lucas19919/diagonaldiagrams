@@ -1,15 +1,101 @@
 """bar, line and scatter."""
-import csv
 from .errors import SpecError
-from ._draw import (
-    axis_ticks, bar_path, corner_rx, figure_heading, fmt_tick, fmt_value, nice_ticks, render_pincallout,
-    tick_labels,
-)
+from ._data import clock, column, date, date_ticks, number, read_columns, read_csv, where
+from ._draw import axis_ticks, bar_path, corner_rx, figure_heading, fmt_value, nice_ticks, render_pincallout, stacked, tick_labels
 from ._text import _humanize, _text_w, _with_unit, esc
 from ._theme import MONO, SANS, THEME, _assign_colors, _hit, series_palette
 
 
-def render_scatter(spec_path, xcol, ycol, title, subtitle, figure, xlabel, xunit, ylabel, yunit,
+def _read(path, wanted, warn):
+    """A CSV's rows by role. wanted: role -> (column asked for, how it is read, required). A required role
+    without a name takes the header's next column. Returns (items, dated, role -> column)."""
+    cols, rows = read_csv(path)
+    names, spare = {}, [c for c in cols if c not in [w[0] for w in wanted.values()]]
+    for role, (given, _, required) in wanted.items():
+        names[role] = column(cols, given, ()) or (spare.pop(0) if required and spare else None)
+        if required and not names[role]:
+            raise SpecError(f"no column left for {role} in {', '.join(cols)}", "the CSV needs a column for each axis")
+    items, dated = read_columns(rows, {r: (names[r], how, req) for r, (_, how, req) in wanted.items() if names[r]}, warn)
+    for role in wanted:
+        if not names[role]:
+            for it in items:
+                it[role] = None
+    return items, dated, names
+
+
+def read_bar(path, cat=None, val=None, group=None, warn=None):
+    return _read(path, {"cat": (cat, "text", True), "val": (val, "number", True), "g": (group, "text", False)}, [] if warn is None else warn)
+
+
+def read_scatter(path, x=None, y=None, group=None, yerr=None, facet=None, warn=None):
+    items, _, names = got = _read(path, {"x": (x, "number", True), "y": (y, "number", True), "g": (group, "text", False),
+                                         "ye": (yerr, "number", False), "f": (facet, "text", False)}, [] if warn is None else warn)
+    low = [it for it in items if it["ye"] is not None and it["ye"] < 0]
+    if low:
+        raise SpecError(f"{names['ye']} is below 0 ({where(low)})", "an error bar is a distance: use 0 or more")
+    return got
+
+
+def read_line(path, x=None, y=None, group=None, warn=None):
+    """Rows sorted along x within each series, each with its place "x" and what the cell says, "said".
+    Returns (items, how x is placed: number, date, clock or name, role -> column)."""
+    warn = [] if warn is None else warn
+    items, _, names = _read(path, {"said": (x, "text", True), "y": (y, "number", True), "g": (group, "text", False)}, warn)
+    how, best = "name", 0
+    for name, read in (("number", number), ("date", date), ("clock", clock)):
+        n = sum(read(it["said"]) is not None for it in items)
+        if n > best:
+            how, best, reader = name, n, read
+    if best < len(items) and best > len(items) / 2:
+        odd = [it for it in items if reader(it["said"]) is None]
+        raise SpecError(f"{names['said']}: {', '.join(repr(it['said']) for it in odd[:3])} ({where(odd)}) is not a {how}, as the others are",
+                        "write them all one way, dates as 2026-03-14, or leave the cell blank to skip the row")
+    if best < len(items):
+        how = "name"
+    order = {s: i for i, s in enumerate(dict.fromkeys(it["said"] for it in items))}
+    for it in items:
+        it["x"] = order[it["said"]] if how == "name" else reader(it["said"])
+    series = {}
+    for it in items:
+        series.setdefault(it["g"] or "", []).append(it)
+    if how == "clock" and any(a["x"] > b["x"] for s in series.values() for a, b in zip(s, s[1:])):
+        how = "name"  # past midnight, a clock without a date does not say which day
+        for it in items:
+            it["x"] = order[it["said"]]
+    twice = 0
+    for s in series.values():
+        s.sort(key=lambda it: it["x"])
+        twice += sum(a["x"] == b["x"] for a, b in zip(s, s[1:]))
+    if twice:
+        warn.append({"msg": f"rows that repeat an x of their series: {twice}, drawn as a vertical step",
+                     "fix": "pass --group with the column that tells them apart, or average them"})
+    return [it for s in series.values() for it in s], how, names
+
+
+def check_table(kind, path, x, y, group, facet, warnings):
+    """What validate checks of a bar, line, scatter or geo table: that it reads, and that it isn't too full."""
+    def over(n, most, what, fix):
+        if n > most:
+            warnings.append({"msg": f"{n} {what} > {most}", "fix": fix})
+    if kind == "geo":
+        from .geo import read_places
+        over(len(read_places(path, y, x, warn=warnings)[0]), 400, "points", "aggregate, or keep the area you want to show")
+    elif kind == "bar":
+        items, _, _ = read_bar(path, x, y, warn=warnings)
+        over(len({it["cat"] for it in items}), 12, "categories", "sort, keep the top 11 and add the rest up as Other")
+        over(len(items), 24, "bars", "aggregate or keep the top ones")
+    elif kind == "line":
+        items, _, _ = read_line(path, x, y, group, warnings)
+        over(len({it["g"] for it in items}), 6, "series", "keep the ones that matter")
+    else:
+        items, _, _ = read_scatter(path, x, y, group, facet=facet, warn=warnings)
+        if len(items) > 5000:
+            warnings.append({"msg": f"{len(items)} points: 5,000 of them, picked at random, are drawn", "fix": "aggregate or --facet if that hides the pattern"})
+        for name, role in ((group, "g"), (facet, "f")):
+            over(len({it[role] for it in items}), 8, f"values in {name}", "keep the top 7 and join the rest as Other")
+
+
+def render_scatter(spec_path, xcol, ycol, title, subtitle, xlabel, xunit, ylabel, yunit,
                     groupcol=None, yerrcol=None, facetcol=None, source="", corners="editorial",
                     chrome=True, width=760, facet_dir="row", theme=None, notes=None,
                     grid=True, markers=True, highlights=None):
@@ -18,27 +104,11 @@ def render_scatter(spec_path, xcol, ycol, title, subtitle, figure, xlabel, xunit
     highlights (category, x, or group) are drawn larger in accent.
     facet_dir=row (side-by-side) or col (stacked, for social)."""
     t = theme or THEME
-    rows = []
-    with open(spec_path, newline="", encoding="utf-8") as f:
-        r = csv.DictReader(f)
-        cols = r.fieldnames or []
-        xc = xcol or cols[0]; yc = ycol or (cols[1] if len(cols) > 1 else cols[0])
-        for row in r:
-            try:
-                d = {"x": float(row[xc]), "y": float(row[yc])}
-                if groupcol and row.get(groupcol):
-                    d["g"] = str(row[groupcol])
-                if yerrcol and row.get(yerrcol):
-                    d["ye"] = float(row[yerrcol])
-                if facetcol and row.get(facetcol):
-                    d["f"] = str(row[facetcol])
-                rows.append(d)
-            except ValueError:
-                continue
-    if not rows:
-        raise SpecError(f"{spec_path}: no numeric data in {xc}/{yc}")
+    items, _, cols = read_scatter(spec_path, xcol, ycol, groupcol, yerrcol, facetcol)
+    xc, yc = cols["x"], cols["y"]
+    # a blank group, error or facet is left off its row
+    rows = [{k: v for k, v in it.items() if k in ("x", "y") or (k in ("g", "ye", "f") and v not in (None, ""))} for it in items]
     facets = sorted({d.get("f", "") for d in rows})
-    multi = len(facets) > 1 or len(facets) == 1 and facetcol is not None
     groups = sorted({d.get("g", "") for d in rows if d.get("g")})
     _pal = series_palette(t, highlights)
     palette = _assign_colors(groups, _pal, highlights) if groups else {}
@@ -92,7 +162,7 @@ def render_scatter(spec_path, xcol, ycol, title, subtitle, figure, xlabel, xunit
                 p.append(f'<line x1="{sx(d["x"])-4:.1f}" y1="{y1:.1f}" x2="{sx(d["x"])+4:.1f}" y2="{y1:.1f}" stroke="{col}"/>')
                 p.append(f'<line x1="{sx(d["x"])-4:.1f}" y1="{y2:.1f}" x2="{sx(d["x"])+4:.1f}" y2="{y2:.1f}" stroke="{col}"/>')
         for d in shown:
-            hit = _hit(highlights, d.get("g"), d["x"], fmt_tick(d["x"]))
+            hit = _hit(highlights, d.get("g"), d["x"], f"{d['x']:g}")
             if not markers and not hit:
                 continue
             col = t["accent"] if hit else palette.get(d.get("g", ""), t["muted"])
@@ -100,7 +170,7 @@ def render_scatter(spec_path, xcol, ycol, title, subtitle, figure, xlabel, xunit
                 p.append(f'<circle cx="{sx(d["x"]):.1f}" cy="{sy(d["y"]):.1f}" r="2.2" fill="{col}" fill-opacity=".35"/>')
                 continue
             rad = 6.4 if hit else 4.2
-            tip = (f'{d["g"]} · ' if d.get("g") else "") + f'{fmt_tick(d["x"])}, {fmt_tick(d["y"])}'
+            tip = (f'{d["g"]} · ' if d.get("g") else "") + f'{d["x"]:,.10g}, {d["y"]:,.10g}'
             p.append(f'<circle cx="{sx(d["x"]):.1f}" cy="{sy(d["y"]):.1f}" r="{rad}" fill="{col}" fill-opacity=".9" stroke="{t["card"]}" stroke-width="1">'
                      f'<title>{esc(tip)}</title></circle>')
         for ni, pn in enumerate(notes or []):
@@ -113,11 +183,11 @@ def render_scatter(spec_path, xcol, ycol, title, subtitle, figure, xlabel, xunit
                 drawn_notes.add(ni)
                 p.append(render_pincallout(t, sx(nx), sy(ny), pn.get("text", ""), top=py + 4, rx=corner_rx(corners) / 2))
         # ticks
-        for v in xt:
-            p.append(f'<text x="{sx(v):.1f}" y="{py+ph+18}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="middle">{esc(fmt_tick(v))}</text>')
+        for v, s in zip(xt, tick_labels(xt)):
+            p.append(f'<text x="{sx(v):.1f}" y="{py+ph+18}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="middle">{esc(s)}</text>')
         if show_y:
-            for v in yt:
-                p.append(f'<text x="{px-8}" y="{sy(v)+3:.1f}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="end">{esc(fmt_tick(v))}</text>')
+            for v, s in zip(yt, tick_labels(yt)):
+                p.append(f'<text x="{px-8}" y="{sy(v)+3:.1f}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="end">{esc(s)}</text>')
         return "\n".join(p), len(dset)
 
     W = width
@@ -215,11 +285,14 @@ def _ref_lines(refs):
 
 def _value_ticks(vmin, vmax, unit, spare=True):
     """A value axis's ticks. Percents that reach past 50 but stay within 0 to 100 run 0, 25, 50, 75,
-    100, so the axis ends at the whole. Otherwise nice ticks, with a spare step above the tallest bar
-    when spare, so its label stays inside the plot."""
+    100, so the axis ends at the whole. Otherwise nice ticks, with a spare step past the longest bars
+    when spare, so their labels stay inside the plot."""
     if unit == "%" and vmin >= 0 and 50 <= vmax <= 100:
         return [0, 25, 50, 75, 100]
-    return axis_ticks(vmin, vmax, n=5) if spare else nice_ticks(vmin, vmax, n=5)
+    ticks = axis_ticks(vmin, vmax, n=5) if spare else nice_ticks(vmin, vmax, n=5)
+    if spare and vmin < 0 and vmin - ticks[0] < (ticks[-1] - ticks[0]) * 0.06:  # the same room under a negative bar
+        ticks.insert(0, float(f"{2 * ticks[0] - ticks[1]:.12g}"))
+    return ticks
 
 
 def _key(t, items, top, left, right):
@@ -256,7 +329,7 @@ def _bar_el(shape, fill, hit, tip):
     return f'{shape} fill="{fill}" fill-opacity="{opacity}"><title>{esc(tip)}</title></{end}>'
 
 
-def render_bar(spec_path, catcol, valcol, title, subtitle="", figure="Fig. 1",
+def render_bar(spec_path, catcol, valcol, title, subtitle="",
                groupcol=None, orientation="v", sort="none", xlabel="", ylabel="",
                unit="", source="", corners="editorial", chrome=True, width=760, theme=None, notes=None,
                grid=True, markers=True, highlights=None, refs=None):
@@ -264,22 +337,9 @@ def render_bar(spec_path, catcol, valcol, title, subtitle="", figure="Fig. 1",
     The value axis's title sits above the plot, the key under the heading in the order the bars are
     drawn, and refs (dicts with at and text) draw dashed reference lines."""
     t = theme or THEME
-    rows = []
-    with open(spec_path, newline="", encoding="utf-8") as f:
-        r = csv.DictReader(f)
-        cols = r.fieldnames or []
-        cc = catcol or (cols[0] if cols else "")
-        vc = valcol or (cols[1] if len(cols) > 1 else (cols[0] if cols else ""))
-        for row in r:
-            try:
-                d = {"cat": str(row[cc]), "val": float(row[vc])}
-                if groupcol and row.get(groupcol):
-                    d["g"] = str(row[groupcol])
-                rows.append(d)
-            except (ValueError, KeyError, TypeError):
-                continue
-    if not rows:
-        raise SpecError(f"{spec_path}: no valid data in {cc}/{vc}")
+    items, _, cols = read_bar(spec_path, catcol, valcol, groupcol)
+    cc, vc = cols["cat"], cols["val"]
+    rows = [{k: it[k] for k in ("cat", "val", "g") if it[k] is not None} for it in items]
     if sort == "asc":
         rows.sort(key=lambda d: d["val"])
     elif sort == "desc":
@@ -337,8 +397,8 @@ def render_bar(spec_path, catcol, valcol, title, subtitle="", figure="Fig. 1",
         ox = 36 + max(_text_w(s, 10) for s in tick_txt) + 10
         pw, ph = W - ox - 36, 320
         slot_w = pw / max(1, n)
-        wide = any(_text_w(m[0]["cat"], 10.5) > slot_w * 0.92 for m in slot_members)
-        drop = (max(_text_w(m[0]["cat"], 10.5) for m in slot_members) * 0.65 + 24) if wide else 26
+        names = stacked([m[0]["cat"] for m in slot_members], slot_w, 10.5)
+        drop = 13 + 13 * max(map(len, names)) if names else max(_text_w(m[0]["cat"], 10.5) for m in slot_members) * 0.65 + 24
         H = oy + ph + drop + (28 if ctitle else 0) + 34
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 {W} {H:.0f}" width="{W}"><title>{esc(title)}</title>',
              f'<desc>{esc(subtitle or (cc + " vs " + vc))}</desc>',
@@ -432,10 +492,10 @@ def render_bar(spec_path, catcol, valcol, title, subtitle="", figure="Fig. 1",
                         parts.append(f'<text x="{bx+bw/2:.1f}" y="{ly:.1f}" font-size="10"{weight} font-family="{MONO}" fill="{t["ink"]}" text-anchor="middle">{esc(val_str)}</text>')
             cx = ox + (i + 0.5) * slot_w
             ly = oy + ph + 18
-            if wide:
+            if not names:
                 parts.append(f'<text x="{cx:.1f}" y="{ly:.1f}" font-size="10.5" font-family="{SANS}" fill="{t["ink"]}" text-anchor="end" transform="rotate(-40 {cx:.1f} {ly:.1f})">{esc(members[0]["cat"])}</text>')
-            else:
-                parts.append(f'<text x="{cx:.1f}" y="{ly:.1f}" font-size="10.5" font-family="{SANS}" fill="{t["ink"]}" text-anchor="middle">{esc(members[0]["cat"])}</text>')
+            for k, s in enumerate(names[i] if names else ()):
+                parts.append(f'<text x="{cx:.1f}" y="{ly + k * 13:.1f}" font-size="10.5" font-family="{SANS}" fill="{t["ink"]}" text-anchor="middle">{esc(s)}</text>')
         for v, txt in lines:
             parts.append(_ref_svg(t, ox, _sy(v), ox + pw, _sy(v)))
             if txt:
@@ -480,36 +540,16 @@ def _lttb(pts, n):
     return out
 
 
-def render_line(spec_path, xcol, ycol, title, subtitle="", figure="Fig. 1",
+def render_line(spec_path, xcol, ycol, title, subtitle="",
                 groupcol=None, xlabel="", xunit="", ylabel="", yunit="",
                 source="", corners="editorial", chrome=True, width=760, theme=None, notes=None,
                 grid=True, markers=True, highlights=None, refs=None):
     """Lines from a CSV, one per group, each named at its end. The y axis's title sits above the plot;
     a few numeric x values get a tick each; refs (dicts with at and text) draw dashed reference lines."""
     t = theme or THEME
-    rows = []
-    with open(spec_path, newline="", encoding="utf-8") as f:
-        r = csv.DictReader(f)
-        cols = r.fieldnames or []
-        xc = xcol or (cols[0] if cols else "")
-        yc = ycol or (cols[1] if len(cols) > 1 else (cols[0] if cols else ""))
-        for row in r:
-            try:
-                x_val = row[xc]
-                try:
-                    num_x = float(x_val)
-                except ValueError:
-                    num_x = None
-                y_val = float(row[yc])
-                d = {"x_str": x_val, "x_num": num_x, "y": y_val}
-                if groupcol and row.get(groupcol):
-                    d["g"] = str(row[groupcol])
-                rows.append(d)
-            except (ValueError, KeyError, TypeError):
-                continue
-    if not rows:
-        raise SpecError(f"{spec_path}: no valid data in {xc}/{yc}")
-    groups = sorted({d.get("g", "default") for d in rows})
+    rows, how, cols = read_line(spec_path, xcol, ycol, groupcol)
+    xc, yc = cols["said"], cols["y"]
+    groups = sorted({d["g"] or "" for d in rows})
     palette = _assign_colors(groups, series_palette(t, highlights, reserve=True), highlights)
     lines = _ref_lines(refs)
     ys = [d["y"] for d in rows] + [v for v, _ in lines]
@@ -522,12 +562,12 @@ def render_line(spec_path, xcol, ycol, title, subtitle="", figure="Fig. 1",
     ytxt = tick_labels(yt, yunit)
     W = width
     head_bits, head_h = figure_heading(t, title, subtitle, x=36) if chrome else ([], 12)
-    multi = len(groups) > 1 and groups != ["default"]
+    multi = len(groups) > 1
     ends = {}
     if multi:
         for g in groups:
-            last = [d for d in rows if d.get("g", "default") == g][-1]
-            ends[g] = f"{g} {_val(last['y'], yunit if yunit == '%' else '')}"
+            last = [d for d in rows if (d["g"] or "") == g][-1]
+            ends[g] = f"{g or 'no group'} {_val(last['y'], yunit if yunit == '%' else '')}"
     right = max([40] + [int(_text_w(v, 11, True)) + 24 for v in ends.values()])
     oy = head_h + 26
     ox = 36 + max(_text_w(s, 10) for s in ytxt) + 10
@@ -543,29 +583,23 @@ def render_line(spec_path, xcol, ycol, title, subtitle="", figure="Fig. 1",
         if grid:
             parts.append(f'<line x1="{ox}" y1="{y_pos:.1f}" x2="{ox+pw}" y2="{y_pos:.1f}" stroke="{t["rule"]}" stroke-width="0.8"/>')
         parts.append(f'<text x="{ox-10}" y="{y_pos+4:.1f}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="end">{esc(txt)}</text>')
-    is_numeric_x = all(d["x_num"] is not None for d in rows)
-    if is_numeric_x:
-        x_nums = [d["x_num"] for d in rows]
-        xmin, xmax = min(x_nums), max(x_nums)
-        if xmin == xmax: xmax = xmin + 1
-        xt = nice_ticks(xmin, xmax, n=5)
+    xs = [d["x"] for d in rows]
+    lo, hi = min(xs), max(xs)
+    if how == "number":
         # a handful of x values each get a tick, when they sit far enough apart to label
-        seen = sorted(set(x_nums))
-        if 2 <= len(seen) <= 8 and min(b - a for a, b in zip(seen, seen[1:])) / (seen[-1] - seen[0]) * pw >= 32:
-            xt = seen
-        sx = lambda v: ox + (v - xt[0]) / (xt[-1] - xt[0]) * pw if xt[-1] != xt[0] else ox + pw / 2
-        for v in xt:
-            parts.append(f'<text x="{sx(v):.1f}" y="{oy+ph+18}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="middle">{esc(fmt_tick(v))}</text>')
+        seen = sorted(set(xs))
+        few = 2 <= len(seen) <= 8 and min(b - a for a, b in zip(seen, seen[1:])) / (hi - lo) * pw >= 32
+        xt = seen if few else nice_ticks(lo, hi, n=5)
+        lo, hi, marks = xt[0], xt[-1], list(zip(xt, tick_labels(xt)))
+    elif how == "name":
+        marks = list({d["x"]: d["said"] for d in sorted(rows, key=lambda d: d["x"])}.items())
+        every = -(-(max(_text_w(s, 10) for _, s in marks) + 10) * len(marks) // (pw + 60))
+        marks = marks[::max(1, int(every))]
     else:
-        x_labels = []
-        for d in rows:
-            if d["x_str"] not in x_labels:
-                x_labels.append(d["x_str"])
-        n_xl = len(x_labels)
-        sx_map = {lbl: ox + (i / max(1, n_xl - 1)) * pw for i, lbl in enumerate(x_labels)}
-        sx = lambda lbl: sx_map[lbl]
-        for lbl in x_labels:
-            parts.append(f'<text x="{sx(lbl):.1f}" y="{oy+ph+18}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="middle">{esc(lbl)}</text>')
+        marks = date_ticks(lo, hi) if hi > lo else [(lo, rows[0]["said"])]
+    sx = (lambda v: ox + (v - lo) / (hi - lo) * pw) if hi > lo else (lambda v: ox + pw / 2)
+    for v, s in marks:
+        parts.append(f'<text x="{sx(v):.1f}" y="{oy+ph+18}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="middle">{esc(s)}</text>')
     parts.append(f'<line x1="{ox}" y1="{oy+ph}" x2="{ox+pw}" y2="{oy+ph}" stroke="{t["ink"]}" stroke-width="1.2"/>')
     for v, txt in lines:
         parts.append(_ref_svg(t, ox, sy(v), ox + pw, sy(v)))
@@ -574,14 +608,10 @@ def render_line(spec_path, xcol, ycol, title, subtitle="", figure="Fig. 1",
     end_marks = []
     # a highlighted series is drawn last, over the others
     for g in sorted(groups, key=lambda g: len(groups) > 1 and _hit(highlights, g)):
-        g_rows = [d for d in rows if d.get("g", "default") == g]
-        if not g_rows:
-            continue
+        g_rows = [d for d in rows if (d["g"] or "") == g]
         pts = []
         for d in g_rows:
-            xp = sx(d["x_num"]) if is_numeric_x else sx(d["x_str"])
-            yp = sy(d["y"])
-            pts.append((xp, yp))
+            pts.append((sx(d["x"]), sy(d["y"])))
         # a highlighted series is coral end to end: line, dots, and end label
         lit = len(groups) > 1 and _hit(highlights, g)
         col = t["accent"] if lit else palette[g]
@@ -594,32 +624,26 @@ def render_line(spec_path, xcol, ycol, title, subtitle="", figure="Fig. 1",
         dense = len(pts) > 80  # past this the dots merge into a band; keep the highlighted ones
         for i, (xp, yp) in enumerate(pts):
             d = g_rows[i]
-            hit = _hit(highlights, d["x_str"], d.get("g"), d["x_num"])
+            hit = _hit(highlights, d["said"], d["g"], d["x"])
             if (not markers or dense) and not hit:
                 continue
             mcol = t["accent"] if hit else col
             rad = 5.6 if hit else 3.5
-            tip = (f"{g} · " if multi else "") + f"{d['x_str']}: {fmt_tick(d['y'])}"
+            tip = (f"{g} · " if multi else "") + f"{d['said']}: {d['y']:,.10g}"
             parts.append(f'<circle cx="{xp:.1f}" cy="{yp:.1f}" r="{rad}" fill="{mcol}" stroke="{t["card"]}" stroke-width="1.2">'
                          f'<title>{esc(tip)}</title></circle>')
         if multi:
             end_marks.append([yp, xp, g, col])
     for nt in (notes or [])[:2]:
-        ax, best, bd = nt.get("at"), None, None
-        try:
-            av = float(ax)
-            for d in rows:
-                if d["x_num"] is None:
-                    continue
-                delta = abs(d["x_num"] - av)
-                if bd is None or delta < bd:
-                    best, bd = d, delta
-        except (TypeError, ValueError):
-            best = next((d for d in rows if d["x_str"] == ax), None)
+        ax = nt.get("at")
+        at = {"number": number, "date": date, "clock": clock}.get(how, lambda s: None)(ax)
+        if at is None:
+            best = next((d for d in rows if d["said"] == str(ax)), None)
+        else:
+            best = min(rows, key=lambda d: abs(d["x"] - at))
         if best is None:
             continue
-        xp = sx(best["x_num"]) if is_numeric_x and best["x_num"] is not None else sx(best["x_str"])
-        parts.append(render_pincallout(t, xp, sy(best["y"]), nt.get("text", ""), top=oy + 4, rx=corner_rx(corners) / 2))
+        parts.append(render_pincallout(t, sx(best["x"]), sy(best["y"]), nt.get("text", ""), top=oy + 4, rx=corner_rx(corners) / 2))
     end_marks.sort()
     for k in range(1, len(end_marks)):
         end_marks[k][0] = max(end_marks[k][0], end_marks[k - 1][0] + 14)

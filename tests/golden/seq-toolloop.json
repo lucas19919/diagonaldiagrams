@@ -131,7 +131,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 5,
   "layout": [
    "actors: User | Agent | Model | Tools | Ledger",
    "1. User -> Agent: Ask",

@@ -406,66 +406,6 @@ h2 {
 }
 
 .figure { margin-top: 1.5rem; }
-.bench-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: clamp(1rem, 2vw, 1.5rem);
-  margin-top: 1.5rem;
-}
-.bench-metric {
-  border: 1px solid var(--line-light);
-  padding: clamp(1.4rem, 2.2vw, 1.85rem);
-  background: var(--paper-hi);
-  display: flex;
-  flex-direction: column;
-}
-.bench-metric-top {
-  display: flex;
-  justify-content: space-between;
-  align-items: baseline;
-  gap: 0.75rem;
-  margin-bottom: 0.85rem;
-}
-.bench-val {
-  font-size: clamp(2.1rem, 3.2vw, 2.85rem);
-  font-weight: 600;
-  letter-spacing: -0.035em;
-  line-height: 1;
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.bench-val small {
-  font-size: 0.44em;
-  font-weight: 500;
-  letter-spacing: 0;
-  color: var(--faint);
-  margin-left: 0.2rem;
-}
-.bench-tag {
-  font-size: 0.78rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-  color: var(--accent);
-  background: rgb(226 91 42 / 0.08);
-  padding: 0.2rem 0.5rem;
-  border-radius: 2px;
-  white-space: nowrap;
-}
-.bench-label {
-  font-size: var(--t-box);
-  font-weight: 600;
-  letter-spacing: -0.015em;
-  color: var(--ink);
-  margin: 0;
-}
-.bench-desc {
-  margin-top: 0.5rem;
-  font-size: 0.94rem;
-  line-height: 1.5;
-  color: var(--muted);
-}
-
 .bench-display {
   margin-top: 2rem;
   border: 1px solid var(--line-light);
@@ -578,34 +518,6 @@ h2 {
   color: var(--faint);
   margin-top: 0.15rem;
 }
-.pill-pass {
-  display: inline-block;
-  font-size: 0.8rem;
-  font-weight: 600;
-  padding: 0.2rem 0.55rem;
-  background: rgb(28 122 69 / 0.1);
-  color: var(--ok);
-  border-radius: 3px;
-}
-.pill-none {
-  display: inline-block;
-  font-size: 0.8rem;
-  font-weight: 550;
-  padding: 0.2rem 0.55rem;
-  background: rgb(0 0 0 / 0.06);
-  color: var(--faint);
-  border-radius: 3px;
-}
-.pill-fail {
-  display: inline-block;
-  font-size: 0.8rem;
-  font-weight: 550;
-  padding: 0.2rem 0.55rem;
-  background: rgb(154 46 36 / 0.08);
-  color: var(--bad);
-  border-radius: 3px;
-}
-
 .fold {
   position: relative;
   border: 1px solid var(--line-light);
@@ -1220,7 +1132,6 @@ dialog.viewer::backdrop { background: rgb(6 5 5 / 0.94); }
   }
   .principles, .gallery, .cases { grid-template-columns: 1fr; }
   .case img { height: min(52vh, 460px); }
-  .bench-metrics { grid-template-columns: 1fr; }
   .bench-tabs-bar { flex-direction: column; align-items: stretch; }
   .bench-tabs { width: 100%; }
   .bench-tab { flex: 1; text-align: center; }
@@ -1308,8 +1219,8 @@ dialog.viewer::backdrop { background: rgb(6 5 5 / 0.94); }
           <p class="block"><strong>3. Check.</strong> It looks for text on top of text, arrows through boxes, and words that don't fit their shape. It prints one line of JSON: all clear, or what's wrong and how to fix it. The agent reads that line instead of a screenshot.</p>
           <div class="code-wrap demo">
             <pre>$ diagonaldiagrams mermaid flow.mmd -o flow.svg
-{"ok": true, "svg": "flow.svg", ..., "items": 3,
- "layout": ["row 1: Start", "row 2: Ready? (decision)", "row 3: Done"]}</pre>
+{"ok": true, "svg": "flow.svg", "layout":
+ ["rows 1-3: Start / Ready? (decision) / Done"]}</pre>
           </div>
           <p class="note demo-note">Real output for a three-box flowchart, with the file paths shortened. If something is wrong, <code>ok</code> is <code>false</code> and each problem has a <code>fix</code>.</p>
         </div>
@@ -1446,37 +1357,8 @@ dialog.viewer::backdrop { background: rgb(6 5 5 / 0.94); }
     <div class="wrap split">
       <h2>Results</h2>
       <div>
-        <p class="block">At 40 steps, 6.4k tokens. Mermaid CLI climbs to 15.4k with screenshot debugging loops. Pele costs least, but performs no collision check.</p>
-        <p class="sub">diagonaldiagrams 0.8.0 benchmarked against Mermaid CLI and Pele on 2026-10-19 across eight independent agent runs (from 5 to 40 steps).</p>
-      </div>
-
-      <div class="bench-metrics full">
-        <article class="bench-metric">
-          <div class="bench-metric-top">
-            <span class="bench-val">6.4k <small>tokens</small></span>
-            <span class="bench-tag">At 40 steps</span>
-          </div>
-          <h3 class="bench-label">Flat token cost</h3>
-          <p class="bench-desc">Cost stays between 4.4k and 6.4k as diagrams grow. Mermaid CLI spirals up to 15.4k attempting screenshot visual fixes.</p>
-        </article>
-
-        <article class="bench-metric">
-          <div class="bench-metric-top">
-            <span class="bench-val">152 <small>ms</small></span>
-            <span class="bench-tag">15× faster</span>
-          </div>
-          <h3 class="bench-label">Instant layout & audit</h3>
-          <p class="bench-desc">152 ms median from bytecode for a 20-step flowchart. Renders SVG and audits text/arrow collisions in one pass.</p>
-        </article>
-
-        <article class="bench-metric">
-          <div class="bench-metric-top">
-            <span class="bench-val">100<small>%</small></span>
-            <span class="bench-tag">First pass</span>
-          </div>
-          <h3 class="bench-label">Zero collisions</h3>
-          <p class="bench-desc">All 24 benchmark figures passed collision audit. Judged clearer in 100% of README column layouts and 85%+ on slides.</p>
-        </article>
+        <p class="block">Fast, and clearest on flowcharts and slides. Pele is cheaper and quicker, and draws clearer database diagrams.</p>
+        <p class="sub">Version 0.8.0 against Mermaid CLI and Pele, measured on 2026-10-19. The judges were Claude models, not people.</p>
       </div>
 
       <div class="bench-display full">
@@ -1491,17 +1373,17 @@ dialog.viewer::backdrop { background: rgb(6 5 5 / 0.94); }
 
         <figure class="bench-panel active" id="panel-tokens" role="tabpanel">
           <img src="gallery/bench-tools-0.8.svg" alt="Line chart of tokens per flowchart. diagonaldiagrams stays between 4.4k and 6.4k. Mermaid CLI climbs from 1.8k to 15.4k. Pele stays under 2.7k until 6.3k at 40 steps.">
-          <figcaption>Tokens spent per flowchart size. diagonaldiagrams stays nearly flat (4.4k to 6.4k) as complexity grows. Mermaid CLI climbs sharply as agents burn tokens taking screenshots to correct overlapping text.</figcaption>
+          <figcaption>Tokens an agent spent per flowchart, two runs a size. Pele and Mermaid CLI cost less up to 20 steps. At 40, Mermaid CLI's screenshots take it to 15.4k.</figcaption>
         </figure>
 
         <figure class="bench-panel" id="panel-speed" role="tabpanel">
           <img src="gallery/bench-speed.svg" alt="Bar chart of one 20-step flowchart, a new process each time: diagonaldiagrams 152 ms, Pele 101 ms, Mermaid CLI 2,340 ms, about 15 times as long.">
-          <figcaption>Render latency for a 20-step flowchart (median of 7 fresh runs from bytecode). diagonaldiagrams runs in 152 ms including collision auditing; Mermaid CLI takes 2,340 ms through headless Chromium.</figcaption>
+          <figcaption>One 20-step flowchart, a new process each time. diagonaldiagrams takes 152 ms with its check, Pele 101 ms without one, and Mermaid CLI 2,340 ms because it starts a browser.</figcaption>
         </figure>
 
         <figure class="bench-panel" id="panel-quality" role="tabpanel">
-          <img src="gallery/bench-quality.svg" alt="Bar chart of the share of blind judgments calling diagonaldiagrams clearer, with a line at 50 percent. Against Pele: 85 percent on a slide, 100 for column flows, 75 for our architecture. Against Mermaid CLI: 97, 100, 88 and 50.">
-          <figcaption>Share of double-blind human judgments picking diagonaldiagrams as clearer. Won 100% of README column flowcharts and 85%+ of slide presentations against both Pele and Mermaid CLI.</figcaption>
+          <img src="gallery/bench-quality.svg" alt="Bar chart of the share of blind AI judgments calling diagonaldiagrams clearer, with a line at 50 percent. Against Pele: 85 percent on a slide; in a column, 100 for flows, 75 for our architecture, 0 for architecture translated from Mermaid, 45 for sequences and 15 for database diagrams. Against Mermaid CLI: 97, 100, 88, 50, 90 and 25.">
+          <figcaption>How often two Claude models, shown unlabelled pairs, picked diagonaldiagrams as clearer. It wins on slides and flowcharts and loses on database diagrams in a narrow column.</figcaption>
         </figure>
       </div>
 
@@ -1509,50 +1391,46 @@ dialog.viewer::backdrop { background: rgb(6 5 5 / 0.94); }
         <table class="bench-table">
           <thead>
             <tr>
-              <th>Framework</th>
+              <th>Tool</th>
               <th>Tokens (8 flows)</th>
               <th>Tool calls</th>
               <th>Screenshots</th>
               <th>Total time</th>
-              <th>Layout audit</th>
             </tr>
           </thead>
           <tbody>
             <tr class="highlight">
               <td><strong>diagonaldiagrams 0.8</strong></td>
-              <td>43.8k <small>flat across scale</small></td>
+              <td>43.8k</td>
               <td>69 calls</td>
               <td>9 shots</td>
               <td>7 min</td>
-              <td><span class="pill-pass">24 / 24 verified</span></td>
             </tr>
             <tr>
               <td>Pele</td>
-              <td>23.9k <small>reads no skill</small></td>
+              <td>23.9k</td>
               <td>57 calls</td>
               <td>18 shots</td>
               <td>5 min</td>
-              <td><span class="pill-none">No collision check</span></td>
             </tr>
             <tr>
               <td>Mermaid CLI</td>
-              <td>47.8k <small>climbs with size</small></td>
+              <td>47.8k</td>
               <td>79 calls</td>
               <td>32 shots</td>
               <td>13 min</td>
-              <td><span class="pill-fail">Manual screenshot loops</span></td>
             </tr>
           </tbody>
         </table>
       </div>
 
       <details class="fold full">
-        <summary>How we tested (methodology & reproducible scripts)</summary>
+        <summary>How it was tested</summary>
         <ul>
-          <li><strong>Speed:</strong> A fresh process per figure. diagonaldiagrams was measured from bytecode (median of 7 runs). Pele and Mermaid CLI were measured under identical system conditions.</li>
-          <li><strong>Tokens:</strong> Counts agent prompt output, tool inputs/returns, files read, and screenshots. Harness instructions and thinking tokens are excluded. Two fresh agent runs per test point.</li>
-          <li><strong>Quality:</strong> Double-blind evaluation by independent reviewers presented in both orders. The column numbers reflect re-evaluation with <code>--fit column</code>.</li>
-          <li><strong>Reproducibility:</strong> All benchmark scripts, test prompt templates, and raw metric tables are committed in the repository under <code>bench/</code>.</li>
+          <li><strong>Speed:</strong> A fresh process per figure. diagonaldiagrams is the median of 7 runs. Pele and Mermaid CLI were timed earlier the same day on the same PC, and not rerun.</li>
+          <li><strong>Tokens:</strong> What the agent wrote, what came back, files it read and screenshots. Its thinking is left out. Two runs a size is a small sample: single runs differed by up to 3.5 times.</li>
+          <li><strong>Quality:</strong> Claude Sonnet and Claude Opus judged every pair in both orders, without being told which tool drew which. No person has checked the verdicts yet. Column figures were drawn with <code>--fit column</code>.</li>
+          <li><strong>Rerun it:</strong> the scripts, prompts and every verdict are in <a href="https://github.com/lucas19919/diagonaldiagrams/tree/master/bench"><code>bench/</code></a>.</li>
         </ul>
       </details>
     </div>

@@ -18,13 +18,11 @@
   "Signups per month"
  ],
  "exit": 0,
- "html_sha256": "893ea2f626c1987446b01f718473a9ec1ba4eb484cc58f52bc062b679ba67459",
+ "html_sha256": "6a5a54e79624092716f5448b629c2e6ea36eb03ca235fd0b15d9fee9c34d09c6",
  "receipt": {
-  "caption": "Trend over time or continuous variable.",
   "cmd": "line",
   "corners": "editorial",
   "csv": "signups.csv",
-  "figure": "Fig. 1",
   "grid": true,
   "group": "product",
   "highlights": [],

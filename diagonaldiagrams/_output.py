@@ -1,7 +1,8 @@
-"""Writing a figure: the HTML page, the SVG file, and the receipt that export redraws from."""
-import json, os
+"""Writing a figure: the HTML page, the SVG file, and the receipt that export redraws from. And printing an answer."""
+import json, os, sys
 from ._text import esc
 from ._theme import FONT, THEME
+from .errors import UsageError
 
 
 HTML_SHELL = """<!DOCTYPE html><html><head><meta charset="utf-8">
@@ -73,28 +74,48 @@ svg{{display:block;max-width:100%;height:auto;margin:0 auto}}
 </body></html>"""
 
 
-def write_out(svg, kind, title, sub, eyebrow, out, caption="", cap_title="", source="", corners="editorial", theme=None,
-              page=None):
-    """Writes OUT.html and OUT.svg. page: a diagram's change animation (web/page.js), {"kind",
-    "layers": the layout's layers, "previous": the SVG before an edit or None, "changed": [sentences]}."""
-    t = theme or THEME
-    # -o NAME.html, NAME.svg, or NAME all give NAME.html + NAME.svg side by side
+RASTER = (".png", ".pdf", ".jpg", ".jpeg", ".webp", ".drawio", ".excalidraw")  # what export writes, or nothing does
+
+
+def out_base(out):
+    """-o NAME.html, NAME.svg or NAME: the NAME that a figure's .html, .svg and .graph.json share."""
     base, ext = os.path.splitext(out)
-    if ext.lower() not in (".html", ".htm", ".svg"):
-        base = out
-    out = base + ".html"
+    if ext.lower() in RASTER:
+        to = ext[1:].lower()
+        to = to if to in ("pdf", "drawio", "excalidraw") else "png"
+        raise UsageError(f"a figure is drawn as .svg and .html, not {ext}", f"draw to -o {base}.svg, then: export {base}.svg --to {to}")
+    return base if ext.lower() in (".html", ".htm", ".svg") else out
+
+
+def write_out(svg, title, out, theme=None, page=None):
+    """Writes NAME.html and NAME.svg, and returns the .svg's path. page: a diagram's change animation
+    (web/page.js), {"kind", "layers": the layout's layers, "previous": the SVG before an edit or None,
+    "changed": [sentences]}."""
+    t = theme or THEME
+    base = out_base(out)
     h = HTML_SHELL.format(paper=t["paper"], ink=t["ink"], rule=t["rule"], card=t["card"],
                           font=FONT, title=esc(title), svg=svg)
     if page is not None:
         h = h.replace("</body></html>", _page(page) + "\n</body></html>")
-    os.makedirs(os.path.dirname(os.path.abspath(out)) or ".", exist_ok=True)
-    with open(out, "w", encoding="utf-8") as f:
-        f.write(h)
-    svg_path = base + ".svg"
-    # extract inner svg for embed use
-    with open(svg_path, "w", encoding="utf-8") as f:
-        f.write(svg)
-    return out, svg_path
+    os.makedirs(os.path.dirname(os.path.abspath(base)), exist_ok=True)
+    for ext, text in ((".html", h), (".svg", svg)):
+        with open(base + ext, "w", encoding="utf-8") as f:
+            f.write(text)
+    return base + ".svg"
+
+
+def emit(obj):
+    """Print an answer: one line of JSON without its empty lists, objects and Nones. Text stays as it is
+    where stdout can carry it (an escape costs a reader several tokens). Returns the exit code."""
+    obj = {k: v for k, v in obj.items() if v is not None and v != [] and v != {}}
+    for key, most in (("errors", 20), ("warnings", 20), ("layout", 60), ("changed", 60)):  # the first ones are the ones to act on
+        left = len(obj.get(key) or ()) - most
+        if left > 0:
+            more = f"and {left} more"
+            obj[key] = obj[key][:most] + [{"msg": more} if isinstance(obj[key][0], dict) else more]
+    enc = (getattr(sys.stdout, "encoding", None) or "utf-8").lower().replace("-", "")
+    print(json.dumps(obj, ensure_ascii=enc != "utf8"))
+    return 0 if obj.get("ok", True) else 1
 
 
 def _page(page):
@@ -120,7 +141,7 @@ _RECEIPT_PATHS = ("spec", "csv", "src")
 
 def save_receipt(out, payload):
     """Input paths are stored relative to the receipt, so export works from any directory."""
-    base, _ = os.path.splitext(out)
+    base = out_base(out)
     home = os.path.dirname(os.path.abspath(base))
     for k in _RECEIPT_PATHS:
         if isinstance(payload.get(k), str) and os.path.exists(payload[k]):

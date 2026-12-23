@@ -11,5 +11,4 @@ def _self_cmd():
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
     env = dict(os.environ)
     env["PYTHONPATH"] = root + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
-    flags = ["-P"] if sys.version_info >= (3, 11) else []
-    return [sys.executable, *flags, "-m", "diagonaldiagrams"], env
+    return [sys.executable, "-P", "-m", "diagonaldiagrams"], env

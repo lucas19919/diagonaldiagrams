@@ -1,34 +1,33 @@
-<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 760 476" width="760"><title>Bar Chart</title>
+<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 760 442" width="760"><title>bar_latency.csv</title>
 <desc>service vs p99_latency_ms</desc>
-<rect width="760" height="476" fill="#ffffff"/>
-<text x="36" y="26" font-size="18" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142">Bar Chart</text>
-<line x1="62.8" y1="388.0" x2="724.0" y2="388.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-<text x="52.8" y="391.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">0</text>
-<line x1="62.8" y1="308.0" x2="724.0" y2="308.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-<text x="52.8" y="311.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">100</text>
-<line x1="62.8" y1="228.0" x2="724.0" y2="228.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-<text x="52.8" y="231.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">200</text>
-<line x1="62.8" y1="148.0" x2="724.0" y2="148.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-<text x="52.8" y="151.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">300</text>
-<line x1="62.8" y1="68.0" x2="724.0" y2="68.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
-<text x="52.8" y="71.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">400</text>
-<line x1="62.8" y1="388.0" x2="724.0" y2="388.0" stroke="#2d3142" stroke-width="1.2"/>
-<path d="M104.9,388.0 L104.9,360.4 Q104.9,354.4 110.9,354.4 L146.9,354.4 Q152.9,354.4 152.9,360.4 L152.9,388.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Auth Service: 42</title></path>
-<text x="128.9" y="348.4" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">42</text>
-<text x="128.9" y="406.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Auth Service</text>
-<path d="M237.2,388.0 L237.2,323.6 Q237.2,317.6 243.2,317.6 L279.2,317.6 Q285.2,317.6 285.2,323.6 L285.2,388.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Catalog API: 88</title></path>
-<text x="261.2" y="311.6" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">88</text>
-<text x="261.2" y="406.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Catalog API</text>
-<path d="M369.4,388.0 L369.4,286.0 Q369.4,280.0 375.4,280.0 L411.4,280.0 Q417.4,280.0 417.4,286.0 L417.4,388.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Search Gateway: 135</title></path>
-<text x="393.4" y="274.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">135</text>
-<text x="393.4" y="406.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Search Gateway</text>
-<path d="M501.6,388.0 L501.6,226.0 Q501.6,220.0 507.6,220.0 L543.6,220.0 Q549.6,220.0 549.6,226.0 L549.6,388.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Payment Pipeline: 210</title></path>
-<text x="525.6" y="214.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">210</text>
-<text x="525.6" y="406.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Payment Pipeline</text>
-<path d="M633.9,388.0 L633.9,122.0 Q633.9,116.0 639.9,116.0 L675.9,116.0 Q681.9,116.0 681.9,122.0 L681.9,388.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Analytics Ingest: 340</title></path>
-<text x="657.9" y="110.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">340</text>
-<text x="657.9" y="406.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Analytics Ingest</text>
-<text x="36.0" y="54.0" font-size="12" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="start" data-role="yaxis">p99 Latency ms</text>
-<text x="393.4" y="430.0" font-size="12" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle" data-role="xaxis">Service</text>
-<text x="36" y="462" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82">5 bars</text>
+<rect width="760" height="442" fill="#ffffff"/>
+<line x1="62.8" y1="354.0" x2="724.0" y2="354.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+<text x="52.8" y="357.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">0</text>
+<line x1="62.8" y1="274.0" x2="724.0" y2="274.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+<text x="52.8" y="277.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">100</text>
+<line x1="62.8" y1="194.0" x2="724.0" y2="194.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+<text x="52.8" y="197.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">200</text>
+<line x1="62.8" y1="114.0" x2="724.0" y2="114.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+<text x="52.8" y="117.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">300</text>
+<line x1="62.8" y1="34.0" x2="724.0" y2="34.0" stroke="rgba(45,49,66,0.12)" stroke-width="0.8"/>
+<text x="52.8" y="37.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82" text-anchor="end">400</text>
+<line x1="62.8" y1="354.0" x2="724.0" y2="354.0" stroke="#2d3142" stroke-width="1.2"/>
+<path d="M104.9,354.0 L104.9,326.4 Q104.9,320.4 110.9,320.4 L146.9,320.4 Q152.9,320.4 152.9,326.4 L152.9,354.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Auth Service: 42</title></path>
+<text x="128.9" y="314.4" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">42</text>
+<text x="128.9" y="372.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Auth Service</text>
+<path d="M237.2,354.0 L237.2,289.6 Q237.2,283.6 243.2,283.6 L279.2,283.6 Q285.2,283.6 285.2,289.6 L285.2,354.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Catalog API: 88</title></path>
+<text x="261.2" y="277.6" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">88</text>
+<text x="261.2" y="372.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Catalog API</text>
+<path d="M369.4,354.0 L369.4,252.0 Q369.4,246.0 375.4,246.0 L411.4,246.0 Q417.4,246.0 417.4,252.0 L417.4,354.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Search Gateway: 135</title></path>
+<text x="393.4" y="240.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">135</text>
+<text x="393.4" y="372.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Search Gateway</text>
+<path d="M501.6,354.0 L501.6,192.0 Q501.6,186.0 507.6,186.0 L543.6,186.0 Q549.6,186.0 549.6,192.0 L549.6,354.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Payment Pipeline: 210</title></path>
+<text x="525.6" y="180.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">210</text>
+<text x="525.6" y="372.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Payment Pipeline</text>
+<path d="M633.9,354.0 L633.9,88.0 Q633.9,82.0 639.9,82.0 L675.9,82.0 Q681.9,82.0 681.9,88.0 L681.9,354.0 Z" fill="#2e5aa8" fill-opacity="0.85"><title>Analytics Ingest: 340</title></path>
+<text x="657.9" y="76.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">340</text>
+<text x="657.9" y="372.0" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle">Analytics Ingest</text>
+<text x="36.0" y="20.0" font-size="12" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="start" data-role="yaxis">p99 Latency ms</text>
+<text x="393.4" y="396.0" font-size="12" font-weight="600" font-family="system-ui, 'Segoe UI', sans-serif" fill="#2d3142" text-anchor="middle" data-role="xaxis">Service</text>
+<text x="36" y="428" font-size="10.5" font-family="system-ui, 'Segoe UI', sans-serif" fill="#636c82">5 bars</text>
 </svg>

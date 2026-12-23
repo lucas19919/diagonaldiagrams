@@ -1,9 +1,9 @@
 """chart math: the equation language, sampling and plotting."""
 from ..errors import SpecError
-from .._draw import fmt_tick, nice_ticks
-from .._text import _text_w, esc
-from .._theme import FONT, _hit, series_palette
-from ..charts._base import _begin, _cap, _done, _dot, _legend, _short
+from .._data import number
+from .._draw import nice_ticks, tick_labels
+from .._text import _text_w
+from ._base import begin, cap, colors, dot, finish, fit, hit, line, load_input, path as draw, rect, scale, text
 
 
 def _math_prep(src):
@@ -111,12 +111,16 @@ def _math_tables():
     def sign(v):
         return float((v > 0) - (v < 0))
 
+    def log(v, base=10):
+        return math.log(v, base)
+
     _MATH_CONST = {"pi": math.pi, "e": math.e, "tau": math.tau}
     _MATH_FUNCS = {
         "sin": math.sin, "cos": math.cos, "tan": math.tan,
         "asin": math.asin, "acos": math.acos, "atan": math.atan, "atan2": math.atan2,
         "sinh": math.sinh, "cosh": math.cosh, "tanh": math.tanh,
         "sqrt": math.sqrt, "cbrt": cbrt, "abs": abs, "fabs": abs,
+        "arcsin": math.asin, "arccos": math.acos, "arctan": math.atan, "log": log,
         "floor": math.floor, "ceil": math.ceil, "round": lambda v: float(round(v)),
         "sign": sign, "ln": math.log, "log10": math.log10, "log2": math.log2,
         "exp": math.exp, "min": min, "max": max, "hypot": math.hypot,
@@ -127,6 +131,7 @@ def _math_tables():
 class _MathParse:
     def __init__(self, toks):
         self.toks, self.k = toks, 0
+        self.bar = False  # inside |...|, where the next | closes it
 
     def peek(self):
         return self.toks[self.k] if self.k < len(self.toks) else None
@@ -179,30 +184,43 @@ class _MathParse:
             return False
         if tok[0] == "id":
             return True
-        return tok in (("op", "("), ("op", "|"))
+        return tok == ("op", "(") or (tok == ("op", "|") and not self.bar)
 
     def unary(self):
         if self.peek() in (("op", "+"), ("op", "-")):
             op = self.pop()[1]
             node = self.unary()
             return node if op == "+" else ("neg", node)
-        consts, funcs = _math_tables()
-        tok = self.peek()
-        if tok and tok[0] == "id" and tok[1] in funcs:
-            name = self.pop()[1]
-            if self.peek() == ("op", "^") and self.k + 1 < len(self.toks) and self.toks[self.k + 1][0] == "num":
-                self.pop()
-                exp = self.pop()[1]
-                return ("bin", "^", ("call", name, [self.unary()]), ("num", exp))
-            return ("call", name, [self.unary()] if self.peek() != ("op", "(") else self.args())
         return self.power()
+
+    def call(self, name):
+        """A function and what it is of: sin(x), sin^2 x, and sin 2x, which is sin(2x). Without brackets it
+        takes the numbers and letters up to the next function or sign, so sin x cos x is a product."""
+        power = None
+        if self.peek() == ("op", "^") and self.k + 1 < len(self.toks) and self.toks[self.k + 1][0] == "num":
+            self.pop()
+            power = self.pop()
+        if self.peek() == ("op", "("):
+            args = self.args()
+        elif self.peek() in (("op", "-"), ("op", "+")):
+            args = [self.unary()]
+        else:
+            arg = self.power()
+            while self._jux() and self.peek()[1] not in _math_tables()[1]:
+                arg = ("bin", "*", arg, self.power())
+            args = [arg]
+        most = {"atan2": (2, 2), "hypot": (2, 9), "min": (1, 9), "max": (1, 9), "log": (1, 2)}.get(name, (1, 1))
+        if not most[0] <= len(args) <= most[1]:
+            raise ValueError(f"{name} takes {most[0]} value{'s' if most[0] > 1 else ''}, got {len(args)}")
+        node = ("call", name, args)
+        return ("bin", "^", node, power) if power else node
 
     def args(self):
         self.pop()
-        out = [self.add()]
+        out = [self._inside(False, self.add)]
         while self.peek() == ("op", ","):
             self.pop()
-            out.append(self.add())
+            out.append(self._inside(False, self.add))
         if self.pop() != ("op", ")"):
             raise ValueError("expected )")
         return out
@@ -217,6 +235,10 @@ class _MathParse:
     def primary(self):
         tok = self.pop()
         consts, funcs = _math_tables()
+        if tok[0] == "id" and tok[1] in funcs:
+            if self.peek() is None:
+                raise ValueError(f"{tok[1]} needs an argument")
+            return self.call(tok[1])
         if tok[0] == "num":
             return ("num", tok[1])
         if tok[0] == "id":
@@ -224,20 +246,29 @@ class _MathParse:
                 return ("num", consts[tok[1]])
             if tok[1] in ("x", "y", "t", "u"):
                 return ("var", tok[1])
-            if tok[1] in funcs:
-                raise ValueError(f"{tok[1]} needs an argument")
+            if set(tok[1]) <= {"x", "y"}:  # xy is x times y
+                node = ("var", tok[1][0])
+                for c in tok[1][1:]:
+                    node = ("bin", "*", node, ("var", c))
+                return node
             raise ValueError(f"unknown name {tok[1]}")
         if tok == ("op", "("):
-            node = self.comparison()
+            node = self._inside(False, self.comparison)
             if self.pop() != ("op", ")"):
                 raise ValueError("expected )")
             return node
         if tok == ("op", "|"):
-            node = self.add()
+            node = self._inside(True, self.add)
             if self.pop() != ("op", "|"):
                 raise ValueError("expected |")
             return ("abs", node)
         raise ValueError(f"unexpected {tok[1]!r}")
+
+    def _inside(self, bar, read):
+        was, self.bar = self.bar, bar
+        node = read()
+        self.bar = was
+        return node
 
 
 def _math_parse(src):
@@ -260,55 +291,39 @@ def _math_vars(node, acc=None):
     return acc
 
 
-def _math_value(node, env, depth=0):
-    if depth > 64:
-        return None
+def _math_value(node, env):
+    """The node's value, or None where it has none: a division by 0, a root of a negative, past 1e15."""
     try:
-        return _math_eval(node, env, depth)
-    except (ValueError, ZeroDivisionError, OverflowError, ArithmeticError):
+        v = _math_eval(node, env)
+    except (ValueError, ArithmeticError):
         return None
+    return v if abs(v) < 1e15 else None
 
 
-def _math_eval(node, env, depth):
-    import math
+def _math_eval(node, env):
     kind = node[0]
     if kind == "num":
-        return float(node[1])
+        return node[1]
     if kind == "var":
-        return float(env[node[1]])
+        return env[node[1]]
     if kind == "neg":
-        return -_math_eval(node[1], env, depth + 1)
+        return -_math_eval(node[1], env)
     if kind == "abs":
-        return abs(_math_eval(node[1], env, depth + 1))
-    if kind == "bin":
-        a = _math_eval(node[2], env, depth + 1)
-        b = _math_eval(node[3], env, depth + 1)
-        op = node[1]
-        if op == "+":
-            return a + b
-        if op == "-":
-            return a - b
-        if op == "*":
-            return a * b
-        if op == "/":
-            if b == 0:
-                return None
-            return a / b
-        if a < 0 and abs(b - round(b)) > 1e-9:
-            return None
-        return math.pow(a, b) if abs(a) > 1e-12 or b >= 0 else None
+        return abs(_math_eval(node[1], env))
     if kind == "call":
-        args = [_math_eval(a, env, depth + 1) for a in node[2]]
-        name = node[1]
-        if name == "log":
-            if len(args) == 1:
-                return math.log10(args[0])
-            if len(args) == 2 and args[1] not in (0, 1, -1) and args[0] > 0 and args[1] > 0:
-                return math.log(args[0]) / math.log(args[1])
-            return None
-        fn = _math_tables()[1][name]
-        return float(fn(*args))
-    return None
+        return float(_math_tables()[1][node[1]](*[_math_eval(a, env) for a in node[2]]))
+    a, b, op = _math_eval(node[2], env), _math_eval(node[3], env), node[1]
+    if op == "+":
+        return a + b
+    if op == "-":
+        return a - b
+    if op == "*":
+        return a * b
+    if op == "/":
+        return a / b
+    if a < 0 and b != int(b):
+        raise ValueError("a root of a negative number")
+    return a ** b
 
 
 def _math_const(node):
@@ -367,7 +382,7 @@ def _math_compile_item(item):
                 names = used & {"t", "u", "x"}
                 t0 = float(item["tmin"]) if "tmin" in item else 0.0
                 t1 = float(item["tmax"]) if "tmax" in item else (2 * _math_tables()[0]["pi"])
-            if len(names) > 1:
+            if len(names) > 1 or (_math_vars(left) | _math_vars(right)) - names:
                 raise ValueError("a parametric curve uses one parameter")
             name = item.get("name") or original
             if not names:
@@ -376,6 +391,8 @@ def _math_compile_item(item):
             return {"kind": "parametric", "x": left, "y": right, "param": names.pop(),
                     "tmin": t0, "tmax": t1, "name": name, "expr": original, "focal": bool(item.get("focal"))}
         node = _math_parse(body)
+        if _math_vars(node) - {"x", "y"}:
+            raise ValueError("t belongs in a pair: (cos(t), sin(t))")
     except ValueError as exc:
         raise ValueError(f"cannot read {original}: {exc}") from None
     name = item.get("name") or original
@@ -415,81 +432,75 @@ def _math_items(spec):
     return raw
 
 
-def _math_from_text(path):
+def math_spec(path):
+    """The equations' spec, from JSON or from a text file with one equation, or one setting such as xmin=0, a line."""
+    if str(path).lower().endswith(".json"):
+        return load_input(path)[0]
     spec = {"equations": []}
-    with open(path, encoding="utf-8") as handle:
-        for raw in handle:
-            line = raw.strip()
-            if not line or line.startswith("#"):
-                continue
-            key, sep, val = line.partition("=")
-            if sep and key.strip() in ("xmin", "xmax", "ymin", "ymax", "samples", "title", "sub", "equal"):
-                key, val = key.strip(), val.strip()
-                if key == "equal":
-                    spec[key] = val.lower() in ("1", "true", "yes")
-                elif key in ("title", "sub"):
-                    spec[key] = val
-                else:
-                    spec[key] = float(val)
-                continue
-            spec["equations"].append(line)
-    if not spec["equations"]:
-        raise ValueError("math needs an equation")
+    try:
+        with open(path, encoding="utf-8-sig") as f:
+            lines = [s.strip() for s in f if s.strip() and not s.lstrip().startswith("#")]
+    except (OSError, UnicodeDecodeError) as e:
+        raise SpecError(f"unreadable {path}: {e}", "pass a text file with one equation a line, or JSON") from None
+    for s in lines:
+        key, sep, val = (p.strip() for p in s.partition("="))
+        if sep and key in ("xmin", "xmax", "ymin", "ymax", "samples", "title", "sub", "equal"):
+            spec[key] = val.lower() in ("1", "true", "yes") if key == "equal" else val
+        else:
+            spec["equations"].append(s)
     return spec
 
 
-def _math_call(fn_node, var, value):
-    env = {"x": 0.0, "y": 0.0, "t": 0.0, "u": 0.0, var: value}
-    value = _math_value(fn_node, env)
-    if value is None or value != value or abs(value) > 1e6:
-        return None
-    return value
+def _math_call(fn, var, value):
+    return _math_value(fn, {var: value})
 
 
 def _math_field(node, x, y):
-    value = _math_value(node, {"x": x, "y": y, "t": 0.0, "u": 0.0})
-    if value is None or value != value or abs(value) > 1e6:
-        return None
-    return value
+    return _math_value(node, {"x": x, "y": y})
 
 
-def _math_sample(fn_node, var, lo, hi, n):
-    n = max(48, min(int(n or 360), 1600))
-    xs = [lo + (hi - lo) * i / (n - 1) for i in range(n)]
-    ys = [_math_call(fn_node, var, x) for x in xs]
-    rx, ry = [xs[0]], [ys[0]]
-    for i in range(n - 1):
-        y1, y2 = ys[i], ys[i + 1]
-        mid = _math_call(fn_node, var, (xs[i] + xs[i + 1]) / 2)
-        if y1 is not None and y2 is not None and mid is not None:
-            chord = abs(mid - (y1 + y2) / 2)
-            if chord > 0.015 * max(1.0, abs(y1), abs(y2), abs(mid)):
-                rx.append((xs[i] + xs[i + 1]) / 2)
-                ry.append(mid)
-        rx.append(xs[i + 1])
-        ry.append(ys[i + 1])
+def _math_jumps(fn, var, a, ya, b, yb):
+    """Whether the curve breaks between a and b: halving toward the larger step closes in on a jump or a
+    pole when there is one, and otherwise the step shrinks away."""
+    first = abs(yb - ya)
+    for _ in range(40):
+        m = (a + b) / 2
+        ym = _math_call(fn, var, m)
+        if ym is None:
+            return True
+        if abs(ym - ya) > abs(yb - ym):
+            b, yb = m, ym
+        else:
+            a, ya = m, ym
+        if abs(yb - ya) < first * 0.01:
+            return False
+    return True
+
+
+def _math_sample(fn, var, lo, hi, n, tall):
+    """The curve as lines of points, broken where it has no value or jumps. tall is the window's height: a
+    step under a fiftieth of it is not looked into."""
+    n = max(48, min(int(n), 1600))
+    pts = []
+    for i in range(n):
+        v = lo + (hi - lo) * i / (n - 1)
+        pts.append((v, _math_call(fn, var, v)))
+    fine = [pts[0]]
+    for (a, ya), (b, yb) in zip(pts, pts[1:]):  # one more point where the curve bends
+        m = (a + b) / 2
+        ym = _math_call(fn, var, m)
+        if None not in (ya, yb, ym) and abs(ym - (ya + yb) / 2) > tall / 1000:
+            fine.append((m, ym))
+        fine.append((b, yb))
     lines, cur = [], []
-    for x, y in zip(rx, ry):
-        if y is None:
-            if len(cur) > 1:
-                lines.append(cur)
+    for p in fine:
+        if cur and (p[1] is None or abs(p[1] - cur[-1][1]) > tall / 50 and _math_jumps(fn, var, *cur[-1], *p)):
+            lines.append(cur)
             cur = []
-            continue
-        if cur:
-            y0 = cur[-1][1]
-            if y0 * y < 0 and abs(y0) > 8 and abs(y) > 8:
-                mid = _math_call(fn_node, var, (cur[-1][0] + x) / 2)
-                if mid is None or abs(mid) > max(abs(y0), abs(y)):
-                    if len(cur) > 1:
-                        lines.append(cur)
-                    cur = [(x, y)]
-                    continue
-        cur.append((x, y))
-    if len(cur) > 1:
-        lines.append(cur)
-    if var == "y":
-        lines = [[(y, x) for x, y in line] for line in lines]
-    return lines
+        if p[1] is not None:
+            cur.append(p)
+    lines = [ln for ln in lines + [cur] if len(ln) > 1]
+    return [[(y, x) for x, y in ln] for ln in lines] if var == "y" else lines
 
 
 def _math_clip_seg(x1, y1, x2, y2, xmin, xmax, ymin, ymax):
@@ -640,204 +651,172 @@ def _math_runs(pred, xmin, xmax, ymin, ymax, n=64):
     return strips
 
 
-def _math_pct(vals, p):
-    if not vals:
-        return None
-    ordered = sorted(vals)
-    idx = (len(ordered) - 1) * p
-    lo = int(idx)
-    hi = min(lo + 1, len(ordered) - 1)
-    frac = idx - lo
-    return ordered[lo] * (1 - frac) + ordered[hi] * frac
-
-
-def _math_trace(curve, xmin, xmax, ymin, ymax, samples):
-    """Sample a curve on the final window. Returns y values used to autoscale."""
-    curve.pop("lines", None)
+def _math_trace(curve, box, samples):
+    """Sample a curve over the window into curve["lines"]."""
+    xmin, xmax, ymin, ymax = box
     if curve["kind"] in ("explicit", "ineq"):
-        if curve["var"] == "x":
-            lines = _math_sample(curve["fn"], "x", xmin, xmax, samples)
-        else:
-            lines = _math_sample(curve["fn"], "y", ymin, ymax, samples)
-        curve["lines"] = lines
-        return [pt[1] for line in lines for pt in line]
-    if curve["kind"] != "parametric":
-        return []
-    t0, t1 = float(curve["tmin"]), float(curve["tmax"])
-    if t1 < t0:
-        t0, t1 = t1, t0
-    count = max(48, min(int(samples or 360), 1600))
-    pts, lines = [], []
-    for i in range(count):
-        t = t0 + (t1 - t0) * i / (count - 1)
-        x = _math_call(curve["x"], curve["param"], t)
-        y = _math_call(curve["y"], curve["param"], t)
-        if x is None or y is None:
-            if len(pts) > 1:
-                lines.append(pts)
-            pts = []
-            continue
-        pts.append((x, y))
-    if len(pts) > 1:
-        lines.append(pts)
-    curve["lines"] = lines
-    return [pt[1] for line in lines for pt in line]
+        span = (xmin, xmax, samples, ymax - ymin) if curve["var"] == "x" else (ymin, ymax, samples, xmax - xmin)
+        curve["lines"] = _math_sample(curve["fn"], curve["var"], *span)
+    elif curve["kind"] == "parametric":
+        t0, t1 = sorted((float(curve["tmin"]), float(curve["tmax"])))
+        count = max(48, min(int(samples), 1600))
+        lines, cur = [], []
+        for i in range(count):
+            t = t0 + (t1 - t0) * i / (count - 1)
+            p = _math_call(curve["x"], curve["param"], t), _math_call(curve["y"], curve["param"], t)
+            if None in p:
+                lines.append(cur)
+                cur = []
+            else:
+                cur.append(p)
+        curve["lines"] = [ln for ln in lines + [cur] if len(ln) > 1]
 
 
-def _c_math(spec, rows, opt):
-    spec = spec if isinstance(spec, dict) else {}
-    opt = dict(opt, spec=spec)
+def _math_height(curves):
+    """The y range the curves fill. A pole's far ends are left out: past three times the middle 96%."""
+    ys = sorted(p[1] for c in curves for ln in c.get("lines", ()) for p in ln)
+    if not ys:
+        return None
+    lo, hi = ys[0], ys[-1]
+    a, b = ys[int(len(ys) * 0.02)], ys[int((len(ys) - 1) * 0.98)]
+    if hi - lo > 3 * (b - a) > 0:
+        lo, hi = a, b
+    pad = (hi - lo) * 0.08 or 1
+    return lo - pad, hi + pad
+
+
+def _setting(spec, key, default=None):
+    v = spec.get(key)
+    if v is None:
+        return default
+    n = number(v)
+    if n is None:
+        raise SpecError(f"{key} is not a number: {v!r}", "write it as a plain number, such as -3.14")
+    return n
+
+
+def _c_math(opt):
+    spec = opt["spec"]
     try:
         curves = [_math_compile_item(item) for item in _math_items(spec)]
     except ValueError as exc:
-        raise SpecError(str(exc))
-    _cap(spec, len(curves), 8, "equations", opt["unbounded"])
-    if sum(1 for c in curves if c.get("focal")) > 2:
-        raise SpecError("focal on >2 equations. Keep one or two.")
-    samples = int(spec.get("samples") or 360)
-    xmin = spec.get("xmin", -10)
-    xmax = spec.get("xmax", 10)
-    try:
-        xmin, xmax = float(xmin), float(xmax)
-    except (TypeError, ValueError):
-        raise SpecError("xmin and xmax must be numbers")
-    if xmax <= xmin:
-        raise SpecError("xmax must be greater than xmin")
-    probe = []
-    y_probe_lo = float(spec["ymin"]) if spec.get("ymin") is not None else xmin
-    y_probe_hi = float(spec["ymax"]) if spec.get("ymax") is not None else xmax
-    for curve in curves:
-        probe.extend(_math_trace(curve, xmin, xmax, y_probe_lo, y_probe_hi, min(samples, 180)))
-    finite = [v for v in probe if v is not None]
-    if spec.get("ymin") is None or spec.get("ymax") is None:
-        if finite:
-            ymin, ymax = _math_pct(finite, 0.02), _math_pct(finite, 0.98)
-            span = (ymax - ymin) or 1
-            ymin, ymax = ymin - span * 0.08, ymax + span * 0.08
-        else:
-            ymin, ymax = xmin, xmax
-    else:
-        ymin, ymax = float(spec["ymin"]), float(spec["ymax"])
-    if ymax <= ymin:
-        raise SpecError("ymax must be greater than ymin")
-    auto_equal = any(c["kind"] in ("implicit", "region", "parametric", "point") for c in curves)
-    equal = spec["equal"] if "equal" in spec else auto_equal
-    legend = len(curves) > 1
-    parts, t, W, H, ox, oy, pw, ph = _begin(opt, 340, ox=72, right=28, W=780, bottom=86 if legend else 58)
+        raise SpecError(str(exc), "use y=f(x), (x(t), y(t)), or f(x,y)=0; describe math lists the functions") from None
+    cap(opt, len(curves), "equations")
+    samples = _setting(spec, "samples", 360)
+    xmin, xmax = _setting(spec, "xmin", -10.0), _setting(spec, "xmax", 10.0)
+    ymin, ymax = _setting(spec, "ymin"), _setting(spec, "ymax")
+    if xmax <= xmin or (None not in (ymin, ymax) and ymax <= ymin):
+        raise SpecError("the window is empty", "xmax must be above xmin, and ymax above ymin")
+    if ymin is None or ymax is None:
+        for c in curves:
+            _math_trace(c, (xmin, xmax, xmin if ymin is None else ymin, xmax if ymax is None else ymax), min(samples, 180))
+        lo, hi = _math_height(curves) or (xmin, xmax)
+        ymin, ymax = lo if ymin is None else ymin, hi if ymax is None else ymax
+        if ymax <= ymin:
+            raise SpecError("no curve reaches past the y limit given", "set both ymin and ymax")
+    equal = spec.get("equal", any(c["kind"] in ("implicit", "region", "parametric", "point") for c in curves))
+    color = colors(opt, [c["name"] for c in curves])
+    for c in curves:
+        c["col"] = opt["t"]["accent"] if c["focal"] else color[c["name"]]
+    f = begin(opt, 360, left=60, right=28, extra=8, key=[(c["col"], _math_label(c)) for c in curves] if len(curves) > 1 else ())
     if equal:
-        xmin, xmax, ymin, ymax = _math_equal(xmin, xmax, ymin, ymax, pw, ph)
-    for curve in curves:
-        _math_trace(curve, xmin, xmax, ymin, ymax, samples)
-    xt = [v for v in nice_ticks(xmin, xmax, 8) if xmin - 1e-9 <= v <= xmax + 1e-9] or [xmin, xmax]
-    yt = [v for v in nice_ticks(ymin, ymax, 8) if ymin - 1e-9 <= v <= ymax + 1e-9] or [ymin, ymax]
-    spanx, spany = (xmax - xmin) or 1, (ymax - ymin) or 1
-
-    def X(v):
-        return ox + (v - xmin) / spanx * pw
-
-    def Y(v):
-        return oy + ph - (v - ymin) / spany * ph
-
-    parts.append(f'<clipPath id="plotclip"><rect x="{ox}" y="{oy}" width="{pw}" height="{ph}"/></clipPath>')
-    if opt["grid"]:
-        for v in xt:
-            parts.append(f'<line x1="{X(v):.1f}" y1="{oy}" x2="{X(v):.1f}" y2="{oy + ph}" stroke="{t["rule"]}" stroke-width="1"/>')
-        for v in yt:
-            parts.append(f'<line x1="{ox}" y1="{Y(v):.1f}" x2="{ox + pw}" y2="{Y(v):.1f}" stroke="{t["rule"]}" stroke-width="1"/>')
-    parts.append(f'<rect x="{ox}" y="{oy}" width="{pw}" height="{ph}" fill="none" stroke="{t["ink"]}" stroke-width="1"/>')
-    x_axis = 0 if xmin < 0 < xmax else xmin
-    y_axis = 0 if ymin < 0 < ymax else ymin
-    parts.append(f'<line x1="{ox}" y1="{Y(y_axis):.1f}" x2="{ox + pw}" y2="{Y(y_axis):.1f}" stroke="{t["ink"]}" stroke-width="1.3"/>')
-    parts.append(f'<line x1="{X(x_axis):.1f}" y1="{oy}" x2="{X(x_axis):.1f}" y2="{oy + ph}" stroke="{t["ink"]}" stroke-width="1.3"/>')
-    for v in xt:
-        if abs(v) < 1e-9 and xmin < 0 < xmax and ymin < 0 < ymax:
-            continue
-        parts.append(
-            f'<text x="{X(v):.1f}" y="{Y(y_axis) + 14:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="middle">{fmt_tick(v)}</text>')
-    for v in yt:
-        if abs(v) < 1e-9:
-            continue
-        parts.append(
-            f'<text x="{X(x_axis) - 6:.1f}" y="{Y(v) + 3:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">{fmt_tick(v)}</text>')
-    if xmin < 0 < xmax and ymin < 0 < ymax:
-        parts.append(
-            f'<text x="{X(0) - 6:.1f}" y="{Y(0) + 14:.1f}" font-size="10" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">0</text>')
-    parts.append(
-        f'<text x="{ox + pw - 8:.1f}" y="{Y(y_axis) - 6:.1f}" font-size="11" font-family="{FONT}" fill="{t["muted"]}" text-anchor="end">x</text>')
-    parts.append(
-        f'<text x="{X(x_axis) + 8:.1f}" y="{oy + 14:.1f}" font-size="11" font-family="{FONT}" fill="{t["muted"]}">y</text>')
-    taken = [(ox + pw - 18, Y(y_axis) - 16, ox + pw - 6, Y(y_axis) - 3),
-             (X(x_axis) + 6, oy + 4, X(x_axis) + 18, oy + 17)]
-    for v in xt:
-        tw = _text_w(fmt_tick(v), 10)
-        taken.append((X(v) - tw / 2, Y(y_axis) + 6, X(v) + tw / 2, Y(y_axis) + 16))
-    for v in yt:
-        tw = _text_w(fmt_tick(v), 10)
-        taken.append((X(x_axis) - 6 - tw, Y(v) - 5, X(x_axis) - 6, Y(v) + 5))
+        xmin, xmax, ymin, ymax = _math_equal(xmin, xmax, ymin, ymax, f.pw, f.ph)
     box = (xmin, xmax, ymin, ymax)
-    pal = series_palette(t)
-    parts.append('<g clip-path="url(#plotclip)">')
-    legend_items = []
-    for i, curve in enumerate(curves):
-        col = t["accent"] if curve.get("focal") or _hit(opt["highlights"], curve["name"], curve["expr"]) else pal[i % len(pal)]
-        legend_items.append((col, _short(_math_label(curve), 22)))
-        if curve["kind"] == "ineq":
-            for line in curve.get("lines", []):
-                for piece in _math_clip_chain(line, box):
-                    floor = ymin if curve["op"] in ("<", "<=") else ymax
-                    poly = piece + [(piece[-1][0], floor), (piece[0][0], floor)]
-                    d = " ".join(
-                        [("M" if n == 0 else "L") + f"{X(p[0]):.1f},{Y(p[1]):.1f}" for n, p in enumerate(poly)]) + " Z"
-                    parts.append(f'<path d="{d}" fill="{col}" fill-opacity="0.16" stroke="none"/>')
-        if curve["kind"] == "region":
-            op = curve["op"]
-
-            def pred(x, y, node=curve["diff"], op=op):
-                value = _math_field(node, x, y)
-                if value is None:
-                    return False
-                if op == "<":
-                    return value < 0
-                if op == "<=":
-                    return value <= 0
-                if op == ">":
-                    return value > 0
-                return value >= 0
-
-            for x0, y0, x1, y1 in _math_runs(pred, xmin, xmax, ymin, ymax):
-                parts.append(
-                    f'<rect x="{X(x0):.1f}" y="{Y(y1):.1f}" width="{max(0.6, X(x1) - X(x0)):.1f}" height="{max(0.6, Y(y0) - Y(y1)):.1f}" fill="{col}" fill-opacity="0.2" stroke="none"/>')
-            for line in _math_march(curve["diff"], xmin, xmax, ymin, ymax):
-                _math_stroke(parts, line, X, Y, col, 1.4)
-        if curve["kind"] == "implicit":
-            for line in _math_march(curve["diff"], xmin, xmax, ymin, ymax):
-                _math_stroke(parts, line, X, Y, col, 1.8)
-        if curve["kind"] in ("explicit", "ineq", "parametric"):
-            longest = []
-            for line in curve.get("lines", []):
-                for piece in _math_clip_chain(line, box):
-                    _math_stroke(parts, piece, X, Y, col, 1.8)
-                    if len(piece) > len(longest):
-                        longest = piece
-            if opt["markers"] and longest:
-                _math_tag(parts, t, longest, X, Y, ox, oy, pw, ph, _math_label(curve), col, taken)
-        if curve["kind"] == "point":
-            _dot(parts, t, X(curve["x"]), Y(curve["y"]), 3.4, col, True, curve.get("focal"))
-            _math_tag(parts, t, [(curve["x"], curve["y"])], X, Y, ox, oy, pw, ph, _math_label(curve), col, taken)
-    for pt in spec.get("points") or []:
-        try:
-            px, py = float(pt["x"]), float(pt["y"])
-        except (TypeError, ValueError, KeyError):
-            continue
+    X, Y = scale(xmin, xmax, f.ox, f.ox + f.pw), scale(ymin, ymax, f.oy + f.ph, f.oy)
+    f.parts.append(f'<clipPath id="plotclip"><rect x="{f.ox}" y="{f.oy}" width="{f.pw}" height="{f.ph}"/></clipPath>')
+    taken = _math_axes(f, X, Y, box)
+    tags = []
+    f.parts.append('<g clip-path="url(#plotclip)">')
+    for c in curves:
+        c["shown"] = _math_draw(f, c, X, Y, box, samples)
+        if not c["shown"]:
+            opt["warn"].append({"msg": f"{_math_label(c)} has no point in the window", "fix": "move xmin, xmax, ymin or ymax"})
+        elif opt["markers"] and c["kind"] != "implicit" and c["kind"] != "region":
+            tags.append((max(c["shown"], key=len), _math_label(c), c["col"]))
+    for i, pt in enumerate(spec.get("points") or []):
+        px, py = (number(pt.get(k)) if isinstance(pt, dict) else None for k in "xy")
+        if px is None or py is None:
+            raise SpecError(f"points item {i + 1} has no x and y", 'write {"x": 1, "y": 2, "name": "A"}')
         if not (xmin <= px <= xmax and ymin <= py <= ymax):
+            opt["warn"].append({"msg": f"point {pt.get('name') or i + 1} is outside the window", "fix": "move xmin, xmax, ymin or ymax"})
             continue
-        _dot(parts, t, X(px), Y(py), 3.4, t["ink"], True, _hit(opt["highlights"], pt.get("name")))
+        dot(f, X(px), Y(py), 3.4, "ink", hit(f, pt.get("name")))
         if pt.get("name"):
-            _math_tag(parts, t, [(px, py)], X, Y, ox, oy, pw, ph, str(pt["name"]), t["ink"], taken)
-    parts.append("</g>")
-    if legend:
-        _legend(parts, t, legend_items, ox, oy + ph + 34, ox + pw)
-    return _done(parts, opt, W, H, len(curves), "equal scale" if equal else "")
+            tags.append(([(px, py)], str(pt["name"]), "ink"))
+    f.parts.append("</g>")
+    for pts, name, col in tags:
+        if not _math_tag(f, [(X(a), Y(b)) for a, b in pts], name, col, taken) and (col == "ink" or len(curves) == 1):
+            f.cut.append(name)
+    return finish(f, len(curves), "equal scale" if equal else "")
+
+
+def _math_axes(f, X, Y, box):
+    """Grid, frame, the axes through 0 when it is in the window, and their numbers. Returns the numbers' boxes."""
+    xmin, xmax, ymin, ymax = box
+    xt, yt = ([v for v in nice_ticks(a, b, 8) if a - (b - a) / 1e6 <= v <= b + (b - a) / 1e6] for a, b in ((xmin, xmax), (ymin, ymax)))
+    if f.opt["grid"]:
+        for v in xt:
+            line(f, X(v), f.oy, X(v), f.oy + f.ph, "rule")
+        for v in yt:
+            line(f, f.ox, Y(v), f.ox + f.pw, Y(v), "rule")
+    rect(f, f.ox, f.oy, f.pw, f.ph, "none", "ink")
+    ax, ay = (0 if xmin < 0 < xmax else xmin), (0 if ymin < 0 < ymax else ymin)
+    line(f, f.ox, Y(ay), f.ox + f.pw, Y(ay), "ink", 1.3)
+    line(f, X(ax), f.oy, X(ax), f.oy + f.ph, "ink", 1.3)
+    taken = []
+    corner = ax == 0 == ay
+    for v, s in zip(xt, tick_labels(xt)):
+        w, x = _text_w(s, 10), X(v)
+        if not (corner and v == 0) and f.ox + w / 2 <= x + w / 2 and x + w / 2 <= f.W - 4:
+            text(f, x, Y(ay) + 14, s, 10, "muted", "middle")
+            taken.append((x - w / 2, Y(ay) + 5, x + w / 2, Y(ay) + 16))
+    for v, s in zip(yt, tick_labels(yt)):
+        w, drop = _text_w(s, 10), 14 if corner and v == 0 else 3
+        text(f, X(ax) - 6, Y(v) + drop, s, 10, "muted", "end")
+        taken.append((X(ax) - 6 - w, Y(v) + drop - 9, X(ax) - 6, Y(v) + drop + 2))
+    text(f, f.ox + f.pw - 8, Y(ay) - 6, "x", 11, "muted", "end")
+    text(f, X(ax) + 8, f.oy + 14, "y", 11, "muted")
+    return taken + [(f.ox + f.pw - 18, Y(ay) - 16, f.ox + f.pw - 6, Y(ay) - 3), (X(ax) + 6, f.oy + 4, X(ax) + 18, f.oy + 17)]
+
+
+def _math_draw(f, c, X, Y, box, samples):
+    """Draw one curve. Returns its lines inside the window, empty when none of it is there."""
+    xmin, xmax, ymin, ymax = box
+    kind, col = c["kind"], c["col"]
+
+    def stroke(pts, w=1.8):
+        draw(f, " ".join(("L" if i else "M") + f"{X(a):.1f},{Y(b):.1f}" for i, (a, b) in enumerate(pts)), col, w,
+             extra=' stroke-linejoin="round" stroke-linecap="round"' + (' stroke-dasharray="6 4"' if c.get("op") in ("<", ">") else ""))
+    if kind == "point":
+        inside = xmin <= c["x"] <= xmax and ymin <= c["y"] <= ymax
+        if inside:
+            dot(f, X(c["x"]), Y(c["y"]), 3.4, col, c["focal"])
+        return [[(c["x"], c["y"])]] if inside else []
+    if kind in ("implicit", "region"):
+        lines, filled = _math_march(c["diff"], *box), []
+        if kind == "region":
+            low, open_ = c["op"][0] == "<", len(c["op"]) == 1
+
+            def inside(x, y):
+                v = _math_field(c["diff"], x, y)
+                return v is not None and (v < 0 if low else v > 0) or (v == 0 and not open_)
+            filled = _math_runs(inside, *box)
+            for x0, y0, x1, y1 in filled:
+                rect(f, X(x0), Y(y1), X(x1) - X(x0), Y(y0) - Y(y1), col, extra=' fill-opacity="0.2"')
+        for ln in lines:
+            stroke(ln)
+        return lines or filled
+    _math_trace(c, box, samples)
+    pieces = [p for ln in c["lines"] for p in _math_clip_chain(ln, box)]
+    if kind == "ineq":
+        edge = ymin if c["op"][0] == "<" else ymax
+        for ln in c["lines"]:  # clamp to the window, so the shade reaches its edge where the curve is outside
+            pts = [(a, min(max(b, ymin), ymax)) for a, b in ln]
+            pts += [(ln[-1][0], edge), (ln[0][0], edge)]
+            draw(f, " ".join(("L" if i else "M") + f"{X(a):.1f},{Y(b):.1f}" for i, (a, b) in enumerate(pts)) + " Z", fill=col, extra=' fill-opacity="0.16"')
+    for p in pieces:
+        stroke(p)
+    return pieces or (c["lines"] if kind == "ineq" else [])
 
 
 def _math_equal(xmin, xmax, ymin, ymax, pw, ph):
@@ -860,43 +839,21 @@ def _math_label(curve):
     return str(curve.get("name") or curve.get("expr") or "f").replace("{", "(").replace("}", ")")
 
 
-def _math_stroke(parts, pts, X, Y, col, width):
-    if len(pts) < 2:
-        return
-    d = " ".join((("M" if i == 0 else "L") + f"{X(p[0]):.1f},{Y(p[1]):.1f}") for i, p in enumerate(pts))
-    parts.append(
-        f'<path d="{d}" fill="none" stroke="{col}" stroke-width="{width}" stroke-linejoin="round" stroke-linecap="round"/>')
-
-
-def _math_tag(parts, t, pts, X, Y, ox, oy, pw, ph, label, col, taken=None):
-    """Label a curve near its end. Walk back along the curve until the label sits clear
-    of the axis names and the labels already placed."""
-    shown = _short(label, 18)
-    w = _text_w(shown, 11)
-    taken = [] if taken is None else taken
-    step = max(1, len(pts) // 12)
-    first = None
-    for k in range(len(pts) - 1, -1, -step):
-        x, y = X(pts[k][0]), Y(pts[k][1])
-        if not (ox - 2 <= x <= ox + pw + 2 and oy - 2 <= y <= oy + ph + 2):
-            continue
-        anchor = "end" if x > ox + pw - 72 else "start"
-        tx = x - 6 if anchor == "end" else x + 6
+def _math_tag(f, pts, label, col, taken):
+    """Write a curve's name near its end, walking back along it until the name sits clear.
+    Returns whether there was room."""
+    s = fit(f, label, 180, 11)
+    w, spot = _text_w(s, 11), None
+    for k in range(len(pts) - 1, -1, -max(1, len(pts) // 24)):
+        x, y = pts[k]
+        end = x > f.ox + f.pw - w - 14
+        tx = x - 6 if end else x + 6
         for ty in (y - 6, y + 16):
-            x0 = tx - w if anchor == "end" else tx
-            box = (x0, ty - 9, x0 + w, ty + 3)
-            if first is None:
-                first = (tx, ty, anchor, box)
-            if oy <= box[1] and box[3] <= oy + ph and not any(
-                    box[0] < b[2] and b[0] < box[2] and box[1] < b[3] and b[1] < box[3] for b in taken):
-                first = (tx, ty, anchor, box)
-                break
-        else:
-            continue
-        break
-    if first is None:
-        return
-    tx, ty, anchor, box = first
-    taken.append(box)
-    parts.append(
-        f'<text x="{tx:.1f}" y="{ty:.1f}" font-size="11" font-family="{FONT}" fill="{col}" text-anchor="{anchor}">{esc(shown)}</text>')
+            b = (tx - w if end else tx, ty - 9, tx if end else tx + w, ty + 3)
+            if b[1] >= f.oy and b[3] <= f.oy + f.ph and b[0] >= f.ox and not any(
+                    b[0] < o[2] and o[0] < b[2] and b[1] < o[3] and o[1] < b[3] for o in taken):
+                spot = spot or (tx, ty, "end" if end else "start", b)
+    if spot:
+        taken.append(spot[3])
+        text(f, *spot[:2], s, 11, col, spot[2])
+    return bool(spot)

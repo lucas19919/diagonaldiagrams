@@ -50,8 +50,10 @@ def read_figure(svg):
         if role:
             fig["roles"].setdefault(role, []).append((el.text or ""))
         if get("data-msg") is not None:
-            fig["messages"].append({"id": get("data-id"), "label": get("data-msg"), "from": get("data-msg-from"),
-                                    "to": get("data-msg-to")})
+            ends = [tuple(_num(get(k)) for k in xy) for xy in (("x1", "y1"), ("x2", "y2"))]
+            fig["messages"].append({"id": get("data-id"), "label": get("data-msg"), "from": get("data-msg-from"), "to": get("data-msg-to"),
+                                    "points": ends if tag == "line" else _path_points(get("d")), "stroke": get("stroke"),
+                                    "dashed": get("stroke-dasharray") is not None})
         if get("data-node") is not None and get("data-label") is not None:
             nid, label = get("data-node"), get("data-label")
             fig["actors"].append(label)
@@ -83,9 +85,10 @@ def read_figure(svg):
         if tag == "path" and get("data-from") is not None and get("data-to") is not None:
             fig["edges"].append({"id": get("data-id"), "from": get("data-from"), "to": get("data-to"), "label": get("data-label") or "",
                                  "dashed": get("stroke-dasharray") is not None, "stroke": get("stroke"),
+                                 "arrow": "both" if get("marker-start") else "end" if get("marker-end") else "none",
                                  "points": _path_points(get("d"))})
         if tag == "rect" and get("data-group") is not None:
-            fig["frames"].append({"id": get("data-group"), "label": get("data-name") or "",
+            fig["frames"].append({"id": get("data-group"), "label": get("data-name") or "", "parent": get("data-parent"),
                                   "x": _num(get("x")), "y": _num(get("y")), "w": _num(get("width")), "h": _num(get("height")),
                                   "members": [m for m in (get("data-members") or "").split(",") if m]})
     # figures drawn before edges carried data-id: the ids the renderer would have written
@@ -119,6 +122,23 @@ def _layer_rows(fig, layers, across=False, columns=None):
     return rows, word, lines
 
 
+def _numbered(word, rows):
+    """A line per row of names. Three or more rows in a row with one box each share a line: a long chain
+    then costs its names and little else."""
+    out, k = [], 0
+    while k < len(rows):
+        end = k
+        while end < len(rows) and len(rows[end]) == 1:
+            end += 1
+        if end - k > 2:
+            out.append(f"{word}s {k + 1}-{end}: " + " / ".join(r[0] for r in rows[k:end]))
+            k = end
+        else:
+            out.append(f"{word} {k + 1}: " + " | ".join(rows[k]))
+            k += 1
+    return out
+
+
 def layout_rows(fig, layers=None, across=False, columns=None):
     """The compact outline every render verdict carries: chart axes and series, a sequence's
     messages in order, or a diagram's rows of boxes left to right and each frame's members.
@@ -129,13 +149,14 @@ def layout_rows(fig, layers=None, across=False, columns=None):
         return n["label"] + (" (decision)" if n["shape"] == "diamond" else "")
     if fig["roles"]:
         out = []
+        by_layer = bool(layers and fig["nodes"])  # a schema: its columns of tables name them all
         for role, name in ROLES:
             vals = list(dict.fromkeys(fig["roles"].get(role, [])))
-            if vals:
+            if vals and not (by_layer and role == "table"):
                 out.append(f"{name}: " + ", ".join(vals))
-        if layers and fig["nodes"]:  # a schema: its tables, then its columns of tables
+        if by_layer:
             rows, word, lines = _layer_rows(fig, layers, across, columns)
-            out += [f"{word} {k + 1}: " + " | ".join(named(fig["nodes"][i]) for i in r) for k, r in enumerate(rows)] + lines
+            out += _numbered(word, [[named(fig["nodes"][i]) for i in r] for r in rows]) + lines
         return out or None
     if fig["solids"]:
         return _stack_rows(fig)
@@ -146,10 +167,7 @@ def layout_rows(fig, layers=None, across=False, columns=None):
     label = {n["id"]: n["label"] for n in fig["nodes"].values()}
     if layers and fig["nodes"]:
         rows, word, lines = _layer_rows(fig, layers, across, columns)
-        out = [f"{word} {k + 1}: " + " | ".join(named(fig["nodes"][i]) for i in r) for k, r in enumerate(rows)] + lines
-        for f in fig["frames"]:
-            out.append(f"frame {f['label']}: " + ", ".join(label.get(m, m) for m in f["members"]))
-        return out
+        return _numbered(word, [[named(fig["nodes"][i]) for i in r] for r in rows]) + lines + _frame_rows(fig, label)
     boxes = []
     for n in fig["nodes"].values():
         if n["shape"] == "diamond":
@@ -165,9 +183,17 @@ def layout_rows(fig, layers=None, across=False, columns=None):
             rows[-1][1].append((cx, name))
         else:
             rows.append([cy, [(cx, name)]])
-    out = [f"row {k + 1}: " + " | ".join(n for _, n in sorted(r[1])) for k, r in enumerate(rows)]
+    return _numbered("row", [[n for _, n in sorted(r[1])] for r in rows]) + _frame_rows(fig, label)
+
+
+def _frame_rows(fig, label):
+    """A line per frame: the frames right inside it, then the boxes that are in none of those."""
+    out = []
     for f in fig["frames"]:
-        out.append(f"frame {f['label']}: " + ", ".join(label.get(m, m) for m in f["members"]))
+        inner = [g for g in fig["frames"] if g["parent"] == f["id"]]
+        held = {m for g in inner for m in g["members"]}
+        out.append(f"frame {f['label']}: " + ", ".join([f"frame {g['label']}" for g in inner]
+                                                       + [label.get(m, m) for m in f["members"] if m not in held]))
     return out
 
 
@@ -217,12 +243,12 @@ def outline(fig, layers=None, across=False):
                          **({"group": group_of[n["id"]]} if n["id"] in group_of else {})} for n in nodes[:CAP]]
     if fig["edges"]:
         out["edges"] = [{"id": e["id"], "from": e["from"], "to": e["to"], **({"label": e["label"]} if e["label"] else {}),
-                         **({"dashed": True} if e["dashed"] else {})} for e in fig["edges"][:CAP]]
+                         **({"dashed": True} if e["dashed"] else {}), **({"arrow": e["arrow"]} if e["arrow"] != "end" else {})} for e in fig["edges"][:CAP]]
     if fig["frames"]:
-        out["groups"] = [{"id": f["id"], "name": f["label"], "members": f["members"]} for f in fig["frames"]]
+        out["groups"] = [{"id": f["id"], "name": f["label"], **({"parent": f["parent"]} if f["parent"] else {}), "members": f["members"]} for f in fig["frames"]]
     if fig["messages"]:
         out["actors"] = fig["actors"]
-        out["messages"] = fig["messages"][:CAP]
+        out["messages"] = [{k: m[k] for k in ("id", "label", "from", "to")} for m in fig["messages"][:CAP]]
     for role, name in ROLES:
         if fig["roles"].get(role):
             out[name.replace(" ", "_")] = list(dict.fromkeys(fig["roles"][role]))
@@ -234,8 +260,9 @@ def outline(fig, layers=None, across=False):
 
 
 def svg_model(fig):
-    """Boxes, decisions, arrows and frames of a drawn flow or arch: the editable exports' input."""
+    """The boxes, arrows, messages and frames of a figure: the editable exports' input."""
     nodes = fig["nodes"]
     model_nodes = [{k: v for k, v in n.items() if k not in ("cx", "cy")} for n in nodes.values()]
     return {"nodes": model_nodes, "edges": [e for e in fig["edges"] if e["from"] in nodes and e["to"] in nodes],
+            "messages": fig["messages"],
             "frames": [{k: v for k, v in f.items() if k != "members"} for f in fig["frames"]]}

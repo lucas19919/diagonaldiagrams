@@ -5,7 +5,7 @@
   (30% of b into a).
 - Lengths: plain numbers and px; em is relative to the element's font size.
 - Shorthands: border and border-<side> (width, style, color in any order), border-radius (1 to 4
-  values, CSS corner order), padding (1 to 4 values), box-shadow (one or more, or none), font
+  values, CSS corner order), box-shadow (one or more, or none), font
   ([style] [weight] size[/line-height] family), and linear-gradient().
 
 A color keeps the text it was written as (`.css`), unless it was computed (mix), so restyling
@@ -56,30 +56,20 @@ BORDER_STYLES = ("solid", "dashed", "dotted", "double", "none")
 SIDES = ("top", "right", "bottom", "left")
 
 # every property a stylesheet may set, and what kind of value it takes
-_BOX = {"shape": "word", "width": "length", "height": "length", "min-width": "length", "max-width": "length",
-        "padding": "padding", "fill": "paint", "background": "paint", "stroke": "paint", "stroke-width": "length",
+_BOX = {"shape": "word", "width": "length", "min-width": "length", "max-width": "length",
+        "fill": "paint", "background": "paint", "stroke": "paint", "stroke-width": "length",
         "border": "border", "border-top": "border", "border-right": "border", "border-bottom": "border",
         "border-left": "border", "border-top-left": "border", "border-top-right": "border",
         "border-bottom-right": "border", "border-bottom-left": "border",  # a diamond's sides
-        "border-style": ("solid", "dashed", "dotted", "double", "none"),
         "border-radius": "radius", "box-shadow": "shadow", "opacity": "number", "glow": "glow",
-        "pattern": ("hatch", "dots", "grid", "none"), "sketch": "bool"}
+        "pattern": ("hatch", "dots", "grid", "none")}
 _TEXT = {"font": "font", "font-family": "family", "font-size": "length", "font-weight": "weight",
          "font-style": ("normal", "italic", "oblique"), "color": "color",
-         "text-align": ("start", "middle", "end", "left", "center", "right"),
          "text-transform": ("none", "uppercase", "lowercase", "capitalize"), "letter-spacing": "length",
-         "line-height": "number", "max-lines": "int", "overflow": ("wrap", "shrink", "ellipsis"),
-         "label-position": ("inside", "top-left", "top-right", "top", "bottom", "left", "right", "center")}
-_EDGE = {"stroke-dasharray": "dasharray",
-         "marker-start": ("arrow", "open", "diamond", "circle", "crow-many", "crow-one", "none"),
-         "marker-end": ("arrow", "open", "diamond", "circle", "crow-many", "crow-one", "none"),
-         "router": "word", "corner-radius": "length", "bundle": "bool"}
-_ICON = {"icon": "word", "icon-position": ("left", "right", "top", "bottom", "top-left", "top-right"),
-         "icon-color": "color", "icon-size": "length"}
-_FIGURE = {"font-embed": "bool",  # embed the named fonts the figure uses
-           "title-align": ("start", "middle", "end", "left", "center", "right"),
-           "legend-position": ("bottom", "top", "right", "left", "none")}
-PROPERTIES = {**_BOX, **_TEXT, **_EDGE, **_ICON, **_FIGURE, "legend": "text"}
+         "line-height": "number", "max-lines": "int", "overflow": ("wrap", "shrink", "ellipsis")}
+_EDGE = {"stroke-dasharray": "dasharray", "marker-start": ("circle", "none")}
+_FIGURE = {"font-embed": "bool"}  # embed the named fonts the figure uses
+PROPERTIES = {**_BOX, **_TEXT, **_EDGE, **_FIGURE, "legend": "text"}
 
 
 def error(msg, fix, near=None):
@@ -236,29 +226,13 @@ def length(value, font_size=None):
     return n
 
 
-def _four(value, font_size=None):
-    """1 to 4 lengths spread over four places, as CSS does: a; a b; a b c; a b c d."""
+def radius(value, font_size=None):
+    """border-radius: (top-left, top-right, bottom-right, bottom-left)."""
     parts = value.split() if isinstance(value, str) else [value]
     if not 1 <= len(parts) <= 4:
         raise error(f"'{value}' should have 1 to 4 lengths", "write 8, or 8 12, or 8 12 8 12")
     v = [length(p, font_size) for p in parts]
-    if len(v) == 1:
-        return (v[0],) * 4
-    if len(v) == 2:
-        return (v[0], v[1], v[0], v[1])
-    if len(v) == 3:
-        return (v[0], v[1], v[2], v[1])
-    return tuple(v)
-
-
-def box4(value, font_size=None):
-    """padding: (top, right, bottom, left)."""
-    return _four(value, font_size)
-
-
-def radius(value, font_size=None):
-    """border-radius: (top-left, top-right, bottom-right, bottom-left)."""
-    return _four(value, font_size)
+    return (*v, *{1: v * 3, 2: v, 3: v[1:2], 4: []}[len(v)])
 
 
 def border(value, tokens=None):
@@ -365,7 +339,7 @@ def value(prop, raw, tokens=None, font_size=None):
     """One property's value, checked and read. Unknown properties and values are errors."""
     kind = PROPERTIES.get(prop)
     if kind is None:
-        raise error(f"'{prop}' is not a style property", "see `describe style` for the list", _near(prop, PROPERTIES))
+        raise error(f"'{prop}' is not a style property", f"use one of: {', '.join(sorted(PROPERTIES))}", _near(prop, PROPERTIES))
     if isinstance(raw, dict) and "field" in raw:
         return raw  # an encoding: read later, against the data
     if isinstance(kind, tuple):
@@ -394,8 +368,6 @@ def value(prop, raw, tokens=None, font_size=None):
         if isinstance(raw, bool):
             return raw
         raise error(f"{prop}: '{raw}' is not true or false", "write true or false")
-    if kind == "padding":
-        return box4(raw, font_size)
     if kind == "radius":
         return radius(raw, font_size)
     if kind == "border":

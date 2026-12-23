@@ -7,7 +7,7 @@
   "quadrant"
  ],
  "exit": 0,
- "html_sha256": "81374e186b1150643f46fa0b9b8b4f3d839dfa0c4f92d581eb293ea46ce2c103",
+ "html_sha256": "0d79fbe7a016ea22832527f5a7f1d37bc310f777124aa541bd5a18ef23bc7130",
  "receipt": {
   "a": null,
   "b": null,
@@ -35,12 +35,6 @@
  },
  "verdict": {
   "items": 4,
-  "ok": true,
-  "warnings": [
-   {
-    "fix": "verify intended; ratio data floors at 0",
-    "msg": "negative ticks ['-2', '-1', '-2', '-1']"
-   }
-  ]
+  "ok": true
  }
 }

@@ -61,7 +61,7 @@ _NAMED = Record.to_dict
 class Node(_record("Node", (
         ("id", REQUIRED), ("name", ""), ("sub", ""), ("tag", ""), ("icon", ""), ("shape", "rect"), ("classes", list),
         ("data", dict), ("style", dict), ("group", None),
-        ("content", None),  # a nested container: a chart, a sub-diagram, a table, raw SVG (4.5)
+        ("content", None),  # a nested container: a chart, a sub-diagram, a table, raw SVG
         ("ports", list), ("focal", False), ("rank", None), ("lane", None), ("order", None), ("pin", None),
         ("extra", dict)))):
     """A box, decision, table or any registered shape. name defaults to id (normalize fills it in)."""
@@ -76,6 +76,8 @@ class Edge(_record("Edge", (
         ("labels", list), ("proto", ""), ("async_", False), ("reply", False), ("classes", list), ("data", dict),
         ("style", dict), ("router", None), ("route", None), ("focal", False),
         ("order", None),  # a sequence message's place in time
+        ("arrow", "end"),  # which ends have a head: end, both or none
+        ("hidden", False),  # places its two nodes as if joined, and isn't drawn
         ("extra", dict)))):
     """A connection between two nodes. Its id comes from content when it has none (ids.py)."""
     __slots__ = ()
@@ -96,7 +98,9 @@ class Scene(_record("Scene", (
         ("title", None), ("subtitle", None),  # None: not given, so a renderer may put its own default in
         ("source", ""), ("caption", ""), ("preset", None), ("use", list), ("size", None),
         ("style", None),  # a stylesheet path, an inline stylesheet, or a list of both
-        ("defs", dict), ("data", dict), ("layout", None), ("space", None), ("nodes", list), ("edges", list),
+        ("defs", dict), ("data", dict), ("layout", None),
+        ("direction", None),  # the way a flow or arch runs: TB (None), LR, BT or RL
+        ("space", None), ("nodes", list), ("edges", list),
         ("groups", list), ("constraints", list), ("annotations", list), ("legend", "auto"), ("budget", True),
         ("extra", dict)))):
     """A whole figure: the root container."""
@@ -109,7 +113,7 @@ class Scene(_record("Scene", (
             if getattr(self, key):
                 out[key] = [x.to_dict() for x in getattr(self, key)]
         order = ["version", "title", "subtitle", "source", "caption", "preset", "use", "size", "style", "defs",
-                 "data", "layout", "space", "nodes", "edges", "groups", "constraints", "annotations", "legend", "budget"]
+                 "data", "layout", "direction", "space", "nodes", "edges", "groups", "constraints", "annotations", "legend", "budget"]
         return {k: out[k] for k in sorted(out, key=lambda k: order.index(k) if k in order else len(order))}
 
     def node(self, nid):
@@ -123,7 +127,7 @@ class Scene(_record("Scene", (
         return self.node(eid) or self.group(eid) or next((e for e in self.edges if e.id == eid), None)
 
     def children(self, parent=None):
-        """The container tree (4.5): the groups and nodes directly inside `parent`, a group id, or
+        """The container tree: the groups and nodes directly inside `parent`, a group id, or
         the figure itself when parent is None. Groups come first, each list in scene order."""
         return ([g for g in self.groups if g.parent == parent] +
                 [n for n in self.nodes if n.group == parent])

@@ -302,7 +302,6 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 15,
   "layout": [
    "row 1: Web chat | Mobile app | Email intake",
    "row 2: API gateway | Auth",

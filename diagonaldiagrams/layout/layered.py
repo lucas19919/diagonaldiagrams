@@ -6,12 +6,15 @@
   keep a relative order within one.
 - edges: [{"id", "from", "to", "from_at"?, "to_at"?}]. from_at and to_at pin an end on the top or
   bottom side (left or right across): its offset along the side from the node's middle, as a
-  table's column row is (schema).
+  table's column row is (schema). "hidden": True ranks and orders its two nodes and has no route.
+  "apart": True keeps it off a trunk (its ends are drawn unlike the others').
 - groups: [{"id", "members": [node ids], "parent"?}].
 - options: DEFAULTS, plus "same_rank": [[node ids that share a layer]] (from edits), "prev" ({node
   id: x} from the drawing before an edit, so the rest stays put), "aspect", "flat_room",
   "min_width" and "max_width" (TB and BT: a layer too wide for it spreads over rows, rows.py,
-  where that takes less of the column, room(); "chrome": the height drawn around the layout).
+  where that takes less of the column, room(); LR and RL: the layers fold into bands that fit it,
+  wrap.py; "chrome": the height drawn around the layout), "gap_room" ({edge id: px}: LR and RL, the
+  least length of the gap an arrow starts in, so its label fits there).
   Sizes are in pixels, direction TB (top to bottom), LR, BT or RL.
 
 The steps: break cycles (back_edges), rank (ranks), add a dummy wherever an arrow passes a layer and
@@ -25,10 +28,11 @@ Arrows that go back up leave and enter on the side and climb through their own d
 arrows within a layer run straight between neighbors or over the top. Groups are frames that hold
 their members and nothing else.
 """
-from . import bk, channels, order as ordering
-from .order import Layering
+from . import bk, channels
+from .order import Layering, order
 from .rank import back_edges, ranks
 from .rows import spread as deal_rows
+from ..geom import slots, tidy
 
 DEFAULTS = {
     "direction": "TB",
@@ -49,6 +53,7 @@ DEFAULTS = {
     "wrap_layers": 12,     # fewer layers than this never wrap
     "balance": False,      # center each node over what it calls, after Brandes-Köpf (arch)
     "straight": False,     # the main path runs straight down: each node over its longest branch (flow)
+    "fold": False,         # LR and RL: layers fold into bands no longer than max_width (flow, arch)
     "over": False,         # every arrow within a layer runs over the top, neighbors' too (a stacked schema)
 }
 _FLIP = {"n": "w", "s": "e", "w": "n", "e": "s"}
@@ -68,11 +73,11 @@ class Route:
 
 
 class Result:
-    __slots__ = ("pos", "size", "routes", "frames", "layers", "crossings", "issues", "rank", "wrapped", "crowded")
+    __slots__ = ("pos", "size", "routes", "frames", "layers", "rank", "wrapped", "crowded")
 
     def __init__(self):
         self.pos, self.size, self.routes, self.frames = {}, (0.0, 0.0), {}, {}
-        self.layers, self.crossings, self.issues, self.rank = [], 0, [], {}
+        self.layers, self.rank = [], {}
         self.crowded = {}
         self.wrapped = False
 
@@ -177,8 +182,14 @@ def _layout(nodes, edges, groups, o):
         info[n["id"]] = {"w": w, "h": h, "shape": _shape(n), "k": k, "node": n}
     ids = [n["id"] for n in nodes]
     E = [e for e in edges if e.get("from") in info and e.get("to") in info]
-    loops = [e for e in E if e["from"] == e["to"]]
-    E = [e for e in E if e["from"] != e["to"]]
+    loops = [e for e in E if e["from"] == e["to"] and not e.get("hidden")]
+    ties = [e for e in E if e["from"] != e["to"] and e.get("hidden")]
+    E = [e for e in E if e["from"] != e["to"] and not e.get("hidden")]
+    # a frame's title band sits at the canvas's top: where its first layer starts (TB), where its last
+    # one ends (BT), or, across, before the first item of each of its layers
+    head_px, pad_px = {"TB": (o["group_head"], o["group_pad"]), "BT": (o["group_pad"], o["group_head"])}.get(
+        direction, (o["group_pad"], o["group_pad"]))
+    side_head = o["group_head"] if across else 0.0
 
     # groups: innermost group of each node, the tree, and what each group holds
     gparent, gof = {}, {}
@@ -221,7 +232,7 @@ def _layout(nodes, edges, groups, o):
         rank = ranks(ids, [], fixed)
     else:
         heads = [i for i in ids if find(i) == i]
-        live = [(u, v) for u, v in ((find(e["from"]), find(e["to"])) for e in E) if u != v]
+        live = [(u, v) for u, v in ((find(e["from"]), find(e["to"])) for e in E + ties) if u != v]
         back = back_edges(heads, live)
         oriented = [((v, u) if k in back else (u, v)) + (1, 1) for k, (u, v) in enumerate(live)]
         merged = ranks(heads, oriented, {find(i): r for i, r in fixed.items()}, simplex=o["simplex"])
@@ -257,7 +268,6 @@ def _layout(nodes, edges, groups, o):
     forced_up = {}
     for g in sorted(span, key=lambda g: first_k[g]):
         L.parent[g] = gparent.get(g)
-        L.span[g] = span[g]
         L.rank[g] = first_k[g]
         lo, hi = span[g]
         for r in range(lo, hi + 1):
@@ -298,6 +308,9 @@ def _layout(nodes, edges, groups, o):
         for x, y in zip(seq, seq[1:]):
             L.link(x, y)
         kinds.append(("down" if top == a else "back", top, bot, ds))
+    for e in ties:  # a hidden arrow between neighboring layers pulls its two nodes into line
+        if abs(rank[e["from"]] - rank[e["to"]]) == 1:
+            L.link(*sorted((e["from"], e["to"]), key=lambda i: rank[i]))
 
     # 3. order: start from the spec's order, dummies under the node they hang from
     key = {}
@@ -310,9 +323,7 @@ def _layout(nodes, edges, groups, o):
             key[d] = key[bot] if first.get(bot, rank[bot]) <= d[2] < rank[bot] else key[top] + 0.5
     for pt, nid in L.attach.items():
         key[pt] = key[nid] + 0.25
-    for r in range(len(L.layers)):
-        ordering._sort_layer(L, r, key, {it: [it] for it in L.layers[r]})
-    res.crossings = ordering.order(L)
+    order(L, key)
 
     # 4. across: separations, then Brandes-Köpf
     flat_room = o.get("flat_room") or {}
@@ -334,8 +345,8 @@ def _layout(nodes, edges, groups, o):
         if ka == "left":
             more = wider.get((L.owner[a], 0), 0.0)
             if kb == "right" and L.owner[b] == L.owner[a]:
-                return 2 * o["group_pad"] + more + wider.get((L.owner[a], 1), 0.0)
-            return o["group_pad"] + more
+                return 2 * o["group_pad"] + side_head + more + wider.get((L.owner[a], 1), 0.0)
+            return o["group_pad"] + side_head + more
         if kb == "right":
             return o["group_pad"] + wider.get((L.owner[b], 1), 0.0)
         if ka == "right" or kb == "left":
@@ -396,18 +407,22 @@ def _layout(nodes, edges, groups, o):
     # too narrow to find a clear spot between the arrows coming down into it, gets room before the
     # frame's first item in its top layer. Where arrows come down into that item, near its middle a
     # slot apart, the room keeps the title clear of the leftmost; else, where a fit narrows the figure
-    # (rows may hold one box), the title goes before the item, where no arrow comes in
-    for g, (lo, _) in span.items() if o.get("heads") and direction == "TB" else ():
-        title = o["heads"].get(g, 0.0)
+    # (rows may hold one box), the title goes before the item, where no arrow comes in. Bottom to top,
+    # the title is at the last layer, where arrows go out
+    for g, ends in span.items() if o.get("heads") and not across else ():
+        title, lo = o["heads"].get(g, 0.0), ends[direction == "BT"]
         layer = L.layers[lo]
         a, b = layer.index(("L", g, lo)), layer.index(("R", g, lo))
         boxes = sum(1 for x in layer[a + 1:b] if L.kind[x] == "node")
-        if boxes < 2 or sum(sep(x, y) for x, y in zip(layer[a:b], layer[a + 1:b + 1])) < 2 * (title + 24.0):
+        steps = [sep(x, y) for x, y in zip(layer[a:b], layer[a + 1:b + 1])]
+        if boxes < 2 or sum(steps) < 2 * (title + 24.0) or max(steps) < title + 24.0 + o["slot"]:
             pair = (layer[a], layer[a + 1])
-            free = sep(*pair) - width[pair[1]] / 2.0  # from the border to the item's left side
-            n = len(L.up.get(pair[1], ())) if L.kind[pair[1]] == "node" else 0
+            k = next(k for k in range(a + 1, b + 1) if L.kind[layer[k]] != "left")  # past the frames inside it
+            item = layer[k]
+            free = sum(sep(x, y) for x, y in zip(layer[a:k], layer[a + 1:k + 1])) - width[item] / 2.0  # border to its left side
+            n = len((L.down if direction == "BT" else L.up).get(item, ())) if L.kind[item] == "node" else 0
             if n:
-                need = title + 20.0 - free - max(0.0, width[pair[1]] / 2.0 - o["slot"] * n / 2.0)
+                need = title + 20.0 - free - max(0.0, width[item] / 2.0 - o["slot"] * n / 2.0)
             else:
                 need = title + 20.0 - free if o.get("max_width") else 0.0
             extra[pair] = extra.get(pair, 0.0) + max(0.0, need)
@@ -428,7 +443,7 @@ def _layout(nodes, edges, groups, o):
         # rows packed side by side (rows._pack): a box in a lower row is not lined up under the lane
         # that comes down to it, or each lane would pull its box out from under the rows above; the
         # lane turns to it in the gap over its row
-        cut = {(kd[3][-1], kd[2]) for kd, e in zip(kinds, E) if e["id"] in comb and kd[3]}
+        cut = dict.fromkeys((kd[3][-1], kd[2]) for kd, e in zip(kinds, E) if e["id"] in comb and kd[3])
         up = {v: [u for u in us if (u, v) not in cut] for v, us in L.up.items()}
         down = {u: [v for v in vs if (u, v) not in cut] for u, vs in L.down.items()}
     xs = None
@@ -456,16 +471,26 @@ def _layout(nodes, edges, groups, o):
 
     # 6. heights: a gap is as tall as its tracks and the frames' bands around it need
     head_at, pad_at = _frame_depths(span, gparent)
+    need = {}  # gap -> the length a label in it asks for (across)
+    for (kind, top, bot, ds), e in zip(kinds, E):
+        if kind != "flat" and e["id"] in (o.get("gap_room") or {}):
+            g = rank[top] if top == e["from"] else rank[bot] - 1
+            need[g] = max(need.get(g, 0.0), o["gap_room"][e["id"]])
+    if across:  # a frame as long as its title
+        for g, (lo, hi) in span.items():
+            short = (o.get("heads") or {}).get(g, 0.0) + 20.0 - 2 * o["group_pad"] - sum(band_h[lo:hi + 1]) - (hi - lo) * o["rank_gap"]
+            if short > 0:
+                band_h[hi] += short
     y, band_top = 0.0, []
     gap_h = {}
     for g in range(-1, nl):
         n = tracks.get(g, 0)
-        pads = pad_at.get(g, 0) * o["group_pad"]
-        heads = head_at.get(g + 1, 0) * o["group_head"]
+        pads = pad_at.get(g, 0) * pad_px
+        heads = head_at.get(g + 1, 0) * head_px
         if g in (-1, nl - 1):
             mid = (n + 1) * o["track"] + o["stub"] if n else 0.0
         else:
-            mid = max(o["rank_gap"], (n + 1) * o["track"] + 2 * o["stub"] if n else 0.0)
+            mid = max(o["rank_gap"], (n + 1) * o["track"] + 2 * o["stub"] if n else 0.0, need.get(g, 0.0))
         gap_h[g] = (pads, mid, heads)
         y += pads + mid + heads
         if g + 1 < nl:
@@ -487,30 +512,31 @@ def _layout(nodes, edges, groups, o):
     for g, (lo, hi) in span.items():
         x0 = min(xs[("L", g, r)] for r in range(lo, hi + 1))
         x1 = max(xs[("R", g, r)] for r in range(lo, hi + 1))
-        y0 = band_top[lo] - _depth(g, lo, span, gparent, "head") * o["group_head"]
-        y1 = band_top[hi] + band_h[hi] + _depth(g, hi, span, gparent, "pad") * o["group_pad"]
+        y0 = band_top[lo] - _depth(g, lo, span, gparent, "head") * head_px
+        y1 = band_top[hi] + band_h[hi] + _depth(g, hi, span, gparent, "pad") * pad_px
         res.frames[g] = (x0, y0, x1, y1)
     for r in plan.build(res.pos, band_top, band_h, track_y):
         res.routes[r.id] = r
 
     # 6b. a tall strip folds into columns near the target aspect (wrap.py)
     wrapped = False
-    if o.get("aspect"):
+    limit = o.get("max_width") if across and o["fold"] else None
+    if o.get("aspect") or limit:
         from .wrap import wrap
-        target = float(o["aspect"])
+        target = float(o["aspect"]) if o.get("aspect") else None
         wrapped = wrap(res.pos, rank, info, res.frames, span, res.routes, band_top, band_h,
-                       {r: n * o["group_pad"] for r, n in pad_at.items()},
-                       {r: n * o["group_head"] for r, n in head_at.items()}, o, 1.0 / target if across else target,
-                       min_width=o.get("min_width", 0.0))
+                       {r: n * pad_px for r, n in pad_at.items()},
+                       {r: n * head_px for r, n in head_at.items()}, o, 1.0 / target if across and target else target,
+                       min_width=0.0 if across else o.get("min_width", 0.0), limit=limit)
     res.wrapped = wrapped
 
     # 6c. a label with no clear spot beside its arrow gets a strip of room there (room.py)
     room_x = []
-    if o.get("labels") and direction == "TB":
+    if o.get("labels") and not across:
         from .room import make_room
         reach = {i: info[i]["w"] / 2.0 + o["loop"] + flat_room[(i, i)] for i in loop_nodes if (i, i) in flat_room}
         room_x = make_room(res.pos, info, res.frames, res.routes, o["labels"], reach, o.get("min_width", 0.0),
-                           o.get("margin", 0.0), res.crowded)
+                           o.get("margin", 0.0), res.crowded, title_low=direction == "BT")
 
     # 7. into the canvas's frame of reference, and turned for LR, BT, RL
     pts = [p for r in res.routes.values() for p in r.points]
@@ -649,6 +675,7 @@ class _Plan:
         self.peer = {}  # (edge id, role) -> ("x", fixed x of the next point) or ("node", the other end)
         self.runs = {}  # gap -> [Run]
         self.paths = []
+        self.apart = set()  # edges kept off a trunk
         self.pins = {}  # (edge id, role) -> offset an end keeps on its side (edge from_at, to_at)
 
     def _x(self, it):
@@ -669,6 +696,8 @@ class _Plan:
 
     def edge(self, e, kind, top, bot, ds):
         eid = e["id"]
+        if e.get("apart"):
+            self.apart.add(eid)
         for role, key in (("out", "from_at"), ("in", "to_at")):
             if isinstance(e.get(key), (int, float)) and not isinstance(e.get(key), bool):
                 self.pins[(eid, role)] = float(e[key])
@@ -717,10 +746,6 @@ class _Plan:
         self._slot(top, s2, eid, "in", 2000.0 - min(999.0, abs(self._x(pin) - self._x(top))))  # arrives from below: the bottom
         self.paths.append((eid, "back", bot, top, ds, (s1, s2)))
 
-    def _center(self):
-        xs = [self.xs[n] for n in self.info]
-        return (min(xs) + max(xs)) / 2.0
-
     def loop(self, e):
         self.paths.append((e["id"], "loop", e["from"], e["from"], [], ("e", "e")))
 
@@ -750,7 +775,7 @@ class _Plan:
                 flats = sorted((t for t in group if -500 < t[2] < 500), key=lambda t: str(t[0]))
                 if flats and lim:  # arrows within a layer at the middle, so both their ends are level
                     half = 4.0 * (len(flats) - 1)
-                    for (eid, role, _), v in zip(flats, _slots(len(flats), -half, half, 8.0)):
+                    for (eid, role, _), v in zip(flats, slots(len(flats), -half, half, 8.0)):
                         self.offset[(eid, role)] = v
                     ups = [t for t in group if t[2] <= -500]
                     downs = [t for t in group if t[2] >= 500]
@@ -759,10 +784,10 @@ class _Plan:
                         need = 8.0 * (len(seq) - 1)
                         if inf["shape"] != "dot" and hi - lo < need:  # no room past the middle ones: further along
                             lo, hi = (max(-reach, hi - need), hi) if hi < 0 else (lo, min(reach, lo + need))
-                        for (eid, role, _), v in zip(seq, _slots(len(seq), lo, hi, o["slot"]) if seq else []):
+                        for (eid, role, _), v in zip(seq, slots(len(seq), lo, hi, o["slot"]) if seq else []):
                             self.offset[(eid, role)] = v
                 else:
-                    vals = _slots(len(group), -lim, lim, o["slot"]) if lim else [0.0] * len(group)
+                    vals = slots(len(group), -lim, lim, o["slot"]) if lim else [0.0] * len(group)
                     for (eid, role, _), v in zip(group, vals):
                         self.offset[(eid, role)] = v
                 # each one turns at its own distance from the side: the innermost turn goes to the
@@ -775,8 +800,10 @@ class _Plan:
                 continue
             # arrows out to a comb's lanes: a shared trunk would run them down the lanes as one bundle;
             # and two labelled arrows on one side: on a trunk their labels would share one bar, each
-            # far from its own line, so each has a port and a line of its own
-            told = o["trunk"] and sum(1 for t in items if t[0] in (o.get("labels") or {})) >= 2
+            # far from its own line, so each has a port and a line of its own (as has any beside an
+            # arrow kept apart)
+            told = o["trunk"] and (sum(1 for t in items if t[0] in (o.get("labels") or {})) >= 2
+                                   or any(t[0] in self.apart for t in items))
             fan = inf["shape"] == "box" and len(items) >= 2 and not ins and (told or any(t[0] in self.comb for t in outs))
             if lim == 0.0 or (o["trunk"] and not fan and not told and inf["shape"] == "box" and len(items) >= 2
                               and len({it[1] for it in items}) == 1):
@@ -788,7 +815,7 @@ class _Plan:
                 continue
             if inf["shape"] == "diamond":
                 group = outs + ins
-                for (eid, role, _), v in zip(group, _slots(len(group), -lim, lim, o["slot"])):
+                for (eid, role, _), v in zip(group, slots(len(group), -lim, lim, o["slot"])):
                     self.offset[(eid, role)] = v
                 continue
             if len(items) == 1:
@@ -801,6 +828,10 @@ class _Plan:
                 key_o = (round(mo, 3), min(str(t[0]) for t in outs))
                 key_i = (round(mi, 3), min(str(t[0]) for t in ins))
                 left, right = (outs, ins) if key_o <= key_i else (ins, outs)
+                if lim - 12.0 < 8.0 * (max(len(left), len(right)) - 1):  # a short side: spread over all of it
+                    for (eid, role, _), v in zip(left + right, slots(len(items), -lim, lim, o["slot"])):
+                        self.offset[(eid, role)] = v
+                    continue
                 # packed from the middle out, so two boxes of different widths stacked on one center
                 # put their ends at the same x and the arrows between them run straight
                 for (eid, role, _), v in zip(left, [-x for x in reversed(_inward(len(left), 12.0, lim, o["slot"]))]):
@@ -809,7 +840,7 @@ class _Plan:
                     self.offset[(eid, role)] = v
             else:
                 group = outs + ins
-                for (eid, role, _), v in zip(group, _slots(len(group), -lim, lim, o["slot"])):
+                for (eid, role, _), v in zip(group, slots(len(group), -lim, lim, o["slot"])):
                     self.offset[(eid, role)] = v
 
         self._lone(lone)
@@ -837,7 +868,7 @@ class _Plan:
             for k in range(len(at) - 2, -1, -1):
                 at[k] = min(at[k], at[k + 1] - gap)
         if at[0] < -lim:  # no room at that gap: spread over the side
-            at = _slots(len(outs), -lim, lim, self.o["slot"])
+            at = slots(len(outs), -lim, lim, self.o["slot"])
         for (eid, role, _), v in zip(outs, at):
             self.offset[(eid, role)] = v
             self.fanned.add((eid, role))
@@ -1200,9 +1231,6 @@ class _Plan:
             legs += [("pt", xb, q[1], b), ("pt", q[0], q[1], b)]
             self.legs.append((eid, kind, a, b, legs, (s1, s2)))
 
-    def _lone_side(self, nid, side):
-        return len(self.slots.get((nid, side), ())) == 1
-
     def _clear(self, nid, x0, x1):
         """True when nothing of nid's layer stands between x0 and x1 at its middle: no node, and no
         back edge's short run from its node out to its port item."""
@@ -1245,26 +1273,9 @@ class _Plan:
                 else:
                     _, g, run, x = leg
                     pts.append((x, track_y[(g, run.track)]))
-            out.append(Route(eid, _clean(pts), sides, back=kind in ("back", "rise"), flat=kind in ("flat", "over"),
+            out.append(Route(eid, tidy(pts), sides, back=kind in ("back", "rise"), flat=kind in ("flat", "over"),
                              nodes=(a, b), tooth=eid in self.comb))
         return out
-
-
-def _clean(pts):
-    """Drops repeated points and the middle of three in a line."""
-    out = []
-    for p in pts:
-        if out and abs(p[0] - out[-1][0]) < 0.01 and abs(p[1] - out[-1][1]) < 0.01:
-            continue
-        out.append(p)
-    k = 1
-    while k < len(out) - 1:
-        (x0, y0), (x1, y1), (x2, y2) = out[k - 1], out[k], out[k + 1]
-        if (abs(x0 - x1) < 0.01 and abs(x1 - x2) < 0.01) or (abs(y0 - y1) < 0.01 and abs(y1 - y2) < 0.01):
-            del out[k]
-        else:
-            k += 1
-    return out
 
 
 def _inward(n, near, far, most=22.0):
@@ -1272,12 +1283,3 @@ def _inward(n, near, far, most=22.0):
     near = min(near, far)
     gap = most if n <= 1 else min(most, (far - near) / (n - 1))
     return [near + i * gap for i in range(n)]
-
-
-def _slots(n, lo, hi, most=22.0):
-    """n positions inside [lo, hi], centered, at most `most` apart."""
-    if n <= 1:
-        return [(lo + hi) / 2.0]
-    gap = min(most, (hi - lo) / (n - 1))
-    start = (lo + hi) / 2.0 - gap * (n - 1) / 2.0
-    return [start + i * gap for i in range(n)]

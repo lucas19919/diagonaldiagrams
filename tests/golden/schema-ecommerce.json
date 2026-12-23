@@ -184,12 +184,8 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 3,
   "layout": [
-   "tables: users, orders, order_items",
-   "column 1: users",
-   "column 2: orders",
-   "column 3: order_items"
+   "columns 1-3: users / orders / order_items"
   ],
   "ok": true
  }

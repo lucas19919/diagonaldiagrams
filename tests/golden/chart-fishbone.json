@@ -7,7 +7,7 @@
   "fishbone"
  ],
  "exit": 0,
- "html_sha256": "ecb6cae83640ef3f0ce6af10dc8b7e056b04d7e1be9f7f361a67cdda42c8de53",
+ "html_sha256": "1458027eb79faf970c03618f31c569a1ce3aa41507782e598dc0f47c6cae05a9",
  "receipt": {
   "a": null,
   "b": null,
@@ -35,6 +35,9 @@
  },
  "verdict": {
   "items": 2,
+  "layout": [
+   "row 1: Latency"
+  ],
   "ok": true
  }
 }

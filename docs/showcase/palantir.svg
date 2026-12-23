@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" role="graphics-document" aria-roledescription="architecture diagram" data-legibility="all" viewBox="0 66 1121 660" width="1121">
+<svg xmlns="http://www.w3.org/2000/svg" role="graphics-document" aria-roledescription="architecture diagram" data-legibility="all" viewBox="0 64 1121 662" width="1121">
 <title>Palantir, from raw data to an AI decision</title>
 <desc>Foundry lands and builds the data, the Ontology turns it into objects and actions, and AIP reasons and acts on them. Simplified, from Palantir's public documentation.</desc>
 <rect width="1121" height="726" fill="#f5f4f2" aria-hidden="true"/>

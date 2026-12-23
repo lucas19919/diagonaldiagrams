@@ -116,8 +116,8 @@
 <text x="598" y="438" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="middle" aria-hidden="true">settled</text>
 <rect x="451" y="558" width="44" height="16" rx="2" fill="#f5f5f5" aria-hidden="true"/>
 <text x="473" y="570" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="middle" aria-hidden="true">reserve</text>
-<rect x="558" y="581.8" width="36" height="16" rx="2" fill="#f5f5f5" aria-hidden="true"/>
-<text x="576" y="593.8" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="middle" aria-hidden="true">email</text>
+<rect x="558" y="590.76" width="36" height="16" rx="2" fill="#f5f5f5" aria-hidden="true"/>
+<text x="576" y="602.76" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="middle" aria-hidden="true">email</text>
 <rect x="616" y="558" width="38" height="16" rx="2" fill="#f5f5f5" aria-hidden="true"/>
 <text x="635" y="570" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="middle" aria-hidden="true">ingest</text>
 <line x1="30" y1="702" x2="762" y2="702" stroke="rgba(45,49,66,0.12)" stroke-width=".8" aria-hidden="true"/>

@@ -18,13 +18,11 @@
   "Tokens used (average of 2 runs)"
  ],
  "exit": 0,
- "html_sha256": "041a8aa7d690b89d018e840e8dd714058f2f5a34ac1b516042340505d0811e88",
+ "html_sha256": "bf11c679d7d862aa6ea7bf86ffa6ae3db66112e95fb6a7910b96164a120492fe",
  "receipt": {
-  "caption": "Trend over time or continuous variable.",
   "cmd": "line",
   "corners": "editorial",
   "csv": "bench_tools.csv",
-  "figure": "Fig. 1",
   "grid": true,
   "group": "tool",
   "highlights": [

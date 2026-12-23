@@ -90,12 +90,8 @@
   "theme": "editorial"
  },
  "verdict": {
-  "items": 7,
   "layout": [
-   "row 1: Customer",
-   "row 2: Web app",
-   "row 3: API gateway",
-   "row 4: Orders service",
+   "rows 1-4: Customer / Web app / API gateway / Orders service",
    "row 5: Orders DB | Event queue",
    "row 6: Email sender"
   ],
