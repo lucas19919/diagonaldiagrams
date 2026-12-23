@@ -20,7 +20,9 @@ RENAMED = {"-s --string --spec-text": "spec_text", "-o": "o", "--no-grid": "grid
 
 _OUT = {"-o": ("OUT", None, "where to draw: writes OUT.svg, OUT.html and the receipt OUT.graph.json")}
 _THEME = {"--theme": (tuple(THEMES), None, "the figure's colors (editorial)"),
-          "--theme-file": ("FILE", None, "JSON with colors to change in the theme")}
+          "--theme-file": ("FILE", None, "JSON with colors to change in the theme"),
+          "--accent": ("COLOR", None, "the highlight color, as #7c3aed"),
+          "--palette": ("COLORS", None, "the series colors in order: #7c3aed,#0891b2,... or a name (vivid, earth, ocean, mono)")}
 _CORNERS = {"--corners": (CORNERS, None, "the boxes' corners (editorial)")}
 _STYLE = {"--style": (["FILE"], None, "a JSON stylesheet, tokens and rules; repeat it, later files win (describe style)")}
 _CHECK = {"--no-audit": (True, False, "keep the figure as it is, without the check after drawing"),
@@ -60,7 +62,7 @@ _ROLES = _columns("x", "y", "group", "size", "label", "parent", "val", "a", "b",
 
 # {command: (what it takes, "?" for one that can be left out, its options, what it does)}
 COMMANDS = {
-    "mermaid": (["spec?"], {**_DRAWING, **_VIEW}, "draw Mermaid: flowchart, sequenceDiagram or erDiagram"),
+    "mermaid": (["spec?"], {**_DRAWING, **_VIEW}, "draw Mermaid: flowchart, stateDiagram, sequenceDiagram, erDiagram, mindmap, pie or journey"),
     "flow": (["spec?"], {**_DRAWING, **_VIEW, "--auto": (True, False, "ignore the ranks in the spec")}, "draw steps and decisions from JSON"),
     "arch": (["spec?"], {**_DRAWING, **_VIEW}, "draw services in layers"),
     "seq": (["spec?"], _DRAWING, "draw messages between actors"),

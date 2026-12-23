@@ -20,6 +20,11 @@ OUT = os.path.join(DOCS, "gallery")
 FIGURES = [
     ("three-tier", ["iso", "examples/iso_three_tier.json"], "A layer stack in isometric 3D. The audit reads depth: what hides what."),
     ("agent-platform", ["arch", "examples/agent_platform.json"], "An AI agent platform, with groups and icons."),
+    ("checkout-iso", ["arch", "examples/checkout_groups.json", "--view", "iso"], "Any diagram as 3D blocks, with one flag."),
+    ("load", ["arch", "examples/load.json"], "How tall a block stands can follow the data."),
+    ("sales", ["chart", "columns3d", "examples/sales.csv", "--x", "quarter", "--y", "region", "--val", "sales",
+               "--title", "Every region grew over the year"], "3D columns, placed so none hides another's value."),
+    ("launch", ["mermaid", "examples/launch.mmd"], "A mind map, from Mermaid."),
     ("how-it-works", ["mermaid", "examples/how_it_works.mmd"], "How a diagram gets made. Loops are drawn up the outside."),
     ("checkout", ["arch", "examples/checkout_platform.json"], "Fourteen services, and every arrow gets its own path."),
     ("checkout-grouped", ["arch", "examples/checkout_groups.json"], "The same system, grouped."),
@@ -82,6 +87,8 @@ def _look(kind):
     """Flags that draw a figure in the site's look. Charts have no --style; a block has no corners."""
     if kind == "iso":
         return ["--theme-file", SITE_THEME, "--style", SITE_STYLE]
+    if kind == "chart":
+        return ["--theme-file", SITE_THEME]
     flags = ["--theme-file", SITE_THEME, "--corners", "sharp"]
     if kind not in ("line", "bar"):
         flags += ["--style", SITE_STYLE]
@@ -99,7 +106,7 @@ def render(name, args):
         rep = {"ok": False, "errors": [{"msg": (p.stdout + p.stderr)[-300:]}]}
     if not rep.get("ok"):
         sys.exit(f"{name}: {rep.get('errors')}")
-    for extra in (".html", ".graph.json"):
+    for extra in (".html", ".graph.json", ".data.json"):
         path = os.path.join(OUT, name + extra)
         if os.path.exists(path):
             os.remove(path)
@@ -148,7 +155,7 @@ def main():
     shown = []
     for name, args, caption in FIGURES:
         render(name, args)
-        shown.append({"file": ("showcase/" if name in FILMED else "gallery/") + name + ".svg", "caption": caption, "source": args[1],
+        shown.append({"file": ("showcase/" if name in FILMED else "gallery/") + name + ".svg", "caption": caption, "source": next(a for a in args if a.startswith("examples/")),
                       **({"tall": True} if name in TALL else {})})
     for name, args in MEASURED:
         render(name, args)

@@ -1,0 +1,116 @@
+{
+ "argv": [
+  "arch",
+  "examples/load.json"
+ ],
+ "exit": 0,
+ "html_sha256": "45641a3f23294ebce8e5c87dd696829846c625493e2caf30e0b15acea8c40c1c",
+ "receipt": {
+  "auto": false,
+  "cmd": "arch",
+  "corners": "editorial",
+  "receipt": 2,
+  "scene": {
+   "edges": [
+    {
+     "from": "edge",
+     "to": "search"
+    },
+    {
+     "from": "edge",
+     "to": "cart"
+    },
+    {
+     "from": "search",
+     "to": "index"
+    },
+    {
+     "from": "cart",
+     "to": "pay"
+    }
+   ],
+   "layout": {
+    "ranks": "explicit",
+    "type": "layered"
+   },
+   "nodes": [
+    {
+     "data": {
+      "rps": 900
+     },
+     "id": "edge",
+     "name": "Edge"
+    },
+    {
+     "data": {
+      "rps": 640
+     },
+     "id": "search",
+     "name": "Search"
+    },
+    {
+     "data": {
+      "rps": 180
+     },
+     "id": "cart",
+     "name": "Cart"
+    },
+    {
+     "data": {
+      "rps": 610
+     },
+     "id": "index",
+     "name": "Index",
+     "tag": "STORE"
+    },
+    {
+     "data": {
+      "rps": 60
+     },
+     "id": "pay",
+     "name": "Payments"
+    }
+   ],
+   "preset": "arch",
+   "style": {
+    "rules": {
+     "node": {
+      "fill": {
+       "field": "rps",
+       "scale": {
+        "range": [
+         "#e8eefc",
+         "#4059ad"
+        ],
+        "type": "sequential"
+       }
+      },
+      "height": {
+       "field": "rps",
+       "scale": {
+        "range": [
+         14,
+         90
+        ]
+       }
+      }
+     }
+    }
+   },
+   "subtitle": "Taller and darker = more requests a second",
+   "title": "Search takes most of the load",
+   "version": 2,
+   "view": "iso"
+  },
+  "spec": "load.json",
+  "theme": "editorial"
+ },
+ "verdict": {
+  "layout": [
+   "row 1: Edge",
+   "row 2: Search | Cart",
+   "row 3: Index | Payments"
+  ],
+  "ok": true
+ }
+}

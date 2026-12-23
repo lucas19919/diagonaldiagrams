@@ -903,13 +903,17 @@ def _legend_items(entries, t):
             width = _text_w(label, 11) + 8
             parts = [(0, lambda x, y, label=label: [el("text", label, role="legend.text", x=x, y=y, font_size=11,
                                                             font_family=FONT, fill=muted)])]
+            tallest = max([float(v) for _, v in e["steps"] if not hasattr(v, "css")], default=0) or 1
             for text, value in e["steps"]:
                 offset = width
 
-                def step(x, y, text=text, value=value):
+                def step(x, y, text=text, value=value, tallest=tallest, prop=e.get("prop")):
                     if hasattr(value, "css"):
                         mark = el("rect", role="legend.swatch", x=x, y=y - 9, width=12, height=10, rx=2, fill=value.css,
                                   stroke=soft, stroke_width=0.5)
+                    elif prop == "height":
+                        h = round(max(2, 11 * float(value) / tallest), 1)
+                        mark = el("rect", role="legend.swatch", x=x + 2, y=y + 1 - h, width=8, height=h, fill=muted)
                     else:
                         mark = el("line", role="legend.swatch", x1=x, y1=y - 4, x2=x + 12, y2=y - 4, stroke=muted,
                                   stroke_width=round(float(value), 2))

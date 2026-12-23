@@ -49,6 +49,8 @@ def main(argv=None):
         cmd = e["argv"][0]
         if cmd not in KINDS + ("mermaid",):
             continue
+        if "mindmap" in e["tags"]:  # a chart: it has no scene
+            continue
         spec = load_spec(os.path.join(REPO, e["argv"][1]))
         kind = cmd
         if cmd == "mermaid":

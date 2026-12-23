@@ -1,4 +1,4 @@
-"""Mermaid input (flowchart, sequenceDiagram, erDiagram) and load_spec.
+"""Mermaid input (flowchart, stateDiagram, sequenceDiagram, erDiagram) and load_spec.
 
 Agents already write Mermaid. This reads it into the specs the JSON route uses, so layout, audit and
 repair apply unchanged. The rule for what a figure can't show: a line that carries meaning is drawn
@@ -11,8 +11,9 @@ from .errors import SpecError
 from ._draw import _FA_ICONS
 from ._issues import _FITS
 
-_MM_KINDS = {"flowchart": "flow", "flowchart-elk": "flow", "graph": "flow", "sequencediagram": "seq", "erdiagram": "schema"}
-_MM_OTHER = ("pie", "classdiagram", "classdiagram-v2", "statediagram", "statediagram-v2", "gantt", "journey", "gitgraph",
+_MM_KINDS = {"flowchart": "flow", "flowchart-elk": "flow", "graph": "flow", "sequencediagram": "seq", "erdiagram": "schema",
+             "statediagram": "flow", "statediagram-v2": "flow"}
+_MM_OTHER = ("pie", "classdiagram", "classdiagram-v2", "gantt", "journey", "gitgraph",
              "mindmap", "timeline", "quadrantchart", "xychart", "xychart-beta", "sankey", "sankey-beta", "block", "block-beta",
              "architecture-beta", "requirementdiagram", "c4context", "c4container", "c4component", "kanban", "packet-beta",
              "radar-beta", "treemap-beta", "zenuml")
@@ -595,14 +596,17 @@ def _mermaid_spec(text):
     if kind not in ("flow", "seq", "schema"):
         name = lines[0][1].split()[0] if lines else "(empty)"
         return {"_kind": None, "_errors": [{"msg": f"Mermaid '{name}' is not read",
-                                            "fix": "flowchart, sequenceDiagram and erDiagram are; describe lists the other figures"}]}
+                                            "fix": "flowchart, stateDiagram, sequenceDiagram, erDiagram, mindmap, pie and journey are; describe lists the other figures"}]}
     ln, head = lines[0]
     first, *more = _statements(head)
     rest = _joined(lines[1:]) if kind == "flow" else lines[1:]
     lines = [(ln, s) for s in more] + [(k, s) for k, line in rest for s in _cut(line, kind)]
     title, words = front.get("title", ""), first.rstrip(":").split()[1:]
     direction = words[0].upper() if words and kind == "flow" else "TD"
-    if kind == "flow":
+    if first.lower().startswith("state"):
+        from .mermaid_more import state
+        spec, errors, warnings = state(lines, title)
+    elif kind == "flow":
         spec, errors, warnings = _mm_flow(lines, title, direction)
         if direction not in ("TB", "TD", "LR", "RL", "BT") or len(words) > 1:
             errors.insert(0, {"msg": f"line {ln}: cannot read '{' '.join(words)[:40]}' after {first.split()[0]}",

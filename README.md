@@ -57,14 +57,16 @@ Claude Desktop can also open the `.mcpb` file from the [latest release](https://
 
 | Command | Input | Draws |
 | --- | --- | --- |
-| `mermaid` | `flowchart`, `sequenceDiagram`, `erDiagram` | A flow, a sequence, or a schema |
-| `flow`, `arch`, `seq`, `schema` | JSON | The same four, from a spec |
+| `mermaid` | `flowchart`, `stateDiagram`, `sequenceDiagram`, `erDiagram`, `mindmap`, `pie`, `journey` | The figure Mermaid would, laid out and checked here |
+| `flow`, `arch`, `seq`, `schema` | JSON | Steps, services, messages, tables |
 | `iso` | JSON | A layer stack in isometric 3D, with links between layers |
 | `bar`, `line`, `scatter` | CSV | A comparison, a trend, a relationship |
 | `geo` | CSV or GeoJSON | Places on a built-in coastline |
-| `chart <kind>` | CSV or JSON | 35 more: pie, heatmap, sankey, gantt, treemap, radar, math and others |
+| `chart <kind>` | CSV or JSON | 42 more: pie, heatmap, sankey, gantt, 3D columns, Venn, mind map, math and others |
 
 - `describe <type>` prints the spec shape for any figure type.
+- `--view iso` draws any flow, architecture or Mermaid flowchart as 3D blocks.
+- `--theme` (editorial, ink, print, blueprint, sand, violet), `--accent "#7c3aed"` and `--palette` color any figure. `--style` takes a whole stylesheet for diagrams.
 - `--fit column` sizes a figure for a README or docs page. `slide` is the default, and `page` is for print.
 - `story` turns one figure into several views in one page, and `--gif` films it when ffmpeg is installed.
 - `apply` edits a spec with a JSON patch, and `export` writes PNG, PDF, draw.io or Excalidraw files.

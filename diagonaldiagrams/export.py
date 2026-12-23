@@ -5,7 +5,7 @@ from ._issues import _SPEC_KEYS
 from ._lazy import lazy
 from ._output import LAYOUTS, _RECEIPT_PATHS, _receipt_inputs, emit
 from ._text import _text_w
-from ._theme import get_theme
+from ._theme import get_theme, set_colors
 from .errors import SpecError
 from .figures import DATA, draw_data, draw_diagram, with_flags
 
@@ -277,8 +277,9 @@ def _left_out(svg, written):
     return list(dict.fromkeys(t for t in shown if not set(re.findall(r"\w+", t.lower())) <= have))
 
 
-def _redrawn(r, layout, theme):
-    """The figure a receipt describes: (its SVG, a diagram's spec or {}). layout: a scatter's page size."""
+def _redrawn(r, layout, theme, flat=False):
+    """The figure a receipt describes: (its SVG, a diagram's spec or {}). layout: a scatter's page size.
+    flat: leave out the isometric view, for the editors, whose boxes are flat."""
     cmd = r.get("cmd")
     if cmd in DATA:
         if cmd == "scatter":
@@ -292,6 +293,8 @@ def _redrawn(r, layout, theme):
     else:
         spec = load_spec(r["spec"], cmd)
     spec = with_flags(spec, r)
+    if flat:
+        spec.pop("view", None)
     return draw_diagram(cmd, spec, theme, r.get("corners") or "editorial", r.get("styles") or (), bool(r.get("auto")))[0], spec
 
 
@@ -312,9 +315,10 @@ def do_export(args):
     theme = get_theme(args.theme or r.get("theme") or "editorial", args.theme_file)
     if not (args.theme or args.theme_file):
         theme.update(r.get("theme_overrides") or {})  # the colors the figure was drawn with
+    set_colors(theme, args.accent, args.palette)
     scatter = r.get("cmd") == "scatter"
     dest = args.o or (f"{base}-{args.layout or 'figure'}.{args.to}" if scatter else f"{base}.{args.to}")
-    svg, spec = _redrawn(r, args.layout, theme)
+    svg, spec = _redrawn(r, args.layout, theme, flat=args.to in ("drawio", "excalidraw"))
     said = OUTPUTS[args.to](svg, dest, r, args, spec)
     unused = [{"msg": "--layout changes only a scatter", "fix": "leave it out"}] if args.layout and not scatter else []
     return emit({"ok": True, "out": dest, **said, "warnings": unused + said.get("warnings", [])})

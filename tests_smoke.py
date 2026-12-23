@@ -331,11 +331,20 @@ def charts():
         "funnel": "cat,val\nSee,100\nTry,40\nPay,10\n",
         "combo": "x,bar,line\nMon,2,0.2\nTue,4,0.5\nWed,3,0.4\n",
         "quadrant": "x,y,label\n1,2,A\n-1,3,B\n2,-1,C\n-2,-2,D\n",
+        "columns3d": "x,y,val\nQ1,North,12\nQ2,North,18\nQ3,North,7\nQ1,South,9\nQ2,South,14\nQ3,South,20\n",
+        "mekko": "cat,group,val\nEU,Pro,30\nEU,Free,20\nUS,Pro,60\nUS,Free,40\nAsia,Pro,3\nAsia,Free,2\n",
+        "bullet": "cat,val,target\nSales,82,90\nTrials,64,50\nRenewals,71,71\n",
+        "pareto": "cat,val\nAuth,9\nTimeouts,48\nBad input,21\nOther,4\n",
+        "hexbin": "x,y\n1,2\n1.1,2.1\n1.2,2\n3,4\n3.1,4\n5,3\n",
         "od": "lon,lat,lon2,lat2,val\n-1.5,52.4,4.4,51.9,4\n-2.2,53.4,4.5,51.9,2\n",
     }
     json_body = {
         "tree": {"title": "Tree", "nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B", "parent": "a"},
                                              {"id": "c", "name": "C", "parent": "a"}, {"id": "d", "name": "D", "parent": "b"}]},
+        "venn": {"title": "Venn", "sets": [{"name": "Fast", "items": ["Go", "Rust", "C++"]}, {"name": "Easy", "items": ["Go", "Python"]},
+                                           {"name": "Data", "items": ["Python", "R", "Go"]}]},
+        "mindmap": {"title": "Mind map", "nodes": [{"id": "a", "name": "Launch"}, {"id": "b", "name": "Product", "parent": "a"},
+                                                   {"id": "c", "name": "Beta", "parent": "b"}, {"id": "d", "name": "Press", "parent": "a"}]},
         "swim": {"title": "Swim", "lanes": [{"id": "d", "name": "Dev"}, {"id": "r", "name": "Review"}],
                  "nodes": [{"id": "a", "name": "Write", "lane": "d"}, {"id": "b", "name": "Check", "lane": "r"}],
                  "edges": [{"from": "a", "to": "b"}]},
@@ -370,7 +379,7 @@ def charts():
         with open(path, "w", encoding="utf-8") as f:
             json.dump(spec, f)
         drawn[kind] = _chart_one(kind, path)
-    for kind, word in (("er", "use schema"), ("dag", "use flow"), ("donut", "use chart pie"), ("venn", "nothing replaces it"),
+    for kind, word in (("er", "use schema"), ("dag", "use flow"), ("donut", "use chart pie"), ("contour", "nothing replaces it"),
                        ("print", "pdf")):
         rc, out = run("chart", kind, os.path.join(WORK, "pie.csv"), "-o", os.path.join(WORK, "no.svg"))
         check(f"removed kind {kind} says what to use", rc != 0 and word in out, out[-200:])

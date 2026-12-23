@@ -2,7 +2,7 @@
 
 Tokens are named values: colors (paper, ink, accent, ...), type sizes, spacing, strokes and
 palettes. A theme is a stylesheet whose tokens set the colors; it extends `core`, which holds the
-type, space and palette tokens every theme shares. editorial, ink and print ship as JSON in
+type, space and palette tokens every theme shares. They ship as JSON in
 themes/, so a brand stylesheet is a copy with other values.
 
 v1_theme() gives the flat theme dict the renderers have always read (accent_tint with an
@@ -15,7 +15,7 @@ from ..errors import SpecError
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "themes")
 PRESETS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "presets")  # each preset's look, as rules
-THEME_NAMES = ("editorial", "ink", "print")
+THEME_NAMES = ("editorial", "ink", "print", "blueprint", "sand", "violet")
 V1_KEYS = ("paper", "ink", "muted", "soft", "rule", "accent", "accent_tint", "link", "card", "line")
 _SHEETS = {}
 _NAMES = []
@@ -82,8 +82,10 @@ def read_theme_file(path):
     if isinstance(custom.get("tokens"), dict):
         custom = custom["tokens"]
     known = {token_name(k) for k in V1_KEYS}
-    unknown = sorted(k for k in custom if token_name(k) not in known)
+    unknown = sorted(k for k in custom if token_name(k) not in known and k != "series")
     if unknown:
         raise SpecError(f"--theme-file unknown keys {unknown}; known: {sorted(V1_KEYS)}",
                         "use the theme's color keys (accent_tint and accent-tint both work)", "bad-theme")
+    if "series" in custom and not (isinstance(custom["series"], list) and len(custom["series"]) > 1):
+        raise SpecError("--theme-file series is not a list of colors", 'write "series": ["#7c3aed", "#0891b2"]', "bad-theme")
     return {token_name(k).replace("-", "_"): v for k, v in custom.items()}

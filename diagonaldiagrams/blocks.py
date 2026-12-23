@@ -169,7 +169,7 @@ def _label_room(widths):
 
 def render(spec, kind, theme=None, sheets=(), embed=False, info=None, auto=False):
     """Draw a flow or arch spec as blocks. Returns (svg, W, H), as diagrams.render_flow does."""
-    from .diagrams import (LEGEND_RULE, LEGEND_TEXT, MARGIN, SAID_BY_SHAPE, _bottom, _direction, _edge_name, _fit, _fonts, _layout_input, _legend,
+    from .diagrams import (LEGEND_RULE, LEGEND_TEXT, MARGIN, SAID_BY_SHAPE, _bottom, _direction, _edge_name, _fit, _fonts, _has_legend, _layout_input, _legend,
                            _min_width, _more_markers, _owned_opacity, _phrases)
     from .layout import layered
     from .style.parse import color
@@ -244,7 +244,8 @@ def render(spec, kind, theme=None, sheets=(), embed=False, info=None, auto=False
     by_id = {n["id"]: n for n in nodes}
     for nid, (cx, cy) in res.pos.items():
         n = by_id[nid]
-        x1, y1 = cx + n["_cell"] / 2, cy + n["_cell"] / 2
+        reach = (n["_a"] + n["_h"]) / 2  # what it covers of the floor stands about the cell's middle, where arrows meet it
+        x1, y1 = cx + reach, cy + reach
         x0, y0 = x1 - n["_a"], y1 - n["_a"]
         n["_box"] = (x0, y0, 0, x1, y1, n["_h"])
         n["_foot"] = _outline(n["_solid"], x0, y0, n["_a"])
@@ -295,7 +296,7 @@ def render(spec, kind, theme=None, sheets=(), embed=False, info=None, auto=False
     ox, oy = round((W - right - left) / 2, 1), round(max(MARGIN, head_h + 8) - up, 1)
     iso.ox, iso.oy = ox, oy
     extra = _bottom(t, sty, spec, W)
-    H = math.ceil(low + oy + (64 if sentence else MARGIN)) + extra
+    H = math.ceil(low + oy + (64 if _has_legend(spec, sty, sentence) else MARGIN)) + extra
     if info is not None:
         info["layers"] = [x for x in ([i for i in layer if i in ids] for layer in res.layers) if x]
         info["across"] = direction in ("LR", "RL")

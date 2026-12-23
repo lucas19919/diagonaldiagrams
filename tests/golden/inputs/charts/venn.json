@@ -1,0 +1,28 @@
+{
+ "title": "Venn",
+ "sets": [
+  {
+   "name": "Fast",
+   "items": [
+    "Go",
+    "Rust",
+    "C++"
+   ]
+  },
+  {
+   "name": "Easy",
+   "items": [
+    "Go",
+    "Python"
+   ]
+  },
+  {
+   "name": "Data",
+   "items": [
+    "Python",
+    "R",
+    "Go"
+   ]
+  }
+ ]
+}

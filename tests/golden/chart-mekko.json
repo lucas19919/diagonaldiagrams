@@ -1,0 +1,40 @@
+{
+ "argv": [
+  "chart",
+  "mekko",
+  "tests/golden/inputs/charts/mekko.csv",
+  "--title",
+  "mekko"
+ ],
+ "exit": 0,
+ "html_sha256": "9fa76400431efa1275c304b25e7a034b68d7f550e2d281c8e65f601062164111",
+ "receipt": {
+  "a": null,
+  "b": null,
+  "budget": true,
+  "cmd": "chart",
+  "grid": true,
+  "group": null,
+  "hi": null,
+  "highlights": [],
+  "kind": "mekko",
+  "label": null,
+  "lo": null,
+  "markers": true,
+  "parent": null,
+  "receipt": 2,
+  "size": null,
+  "source": "",
+  "src": "mekko.csv",
+  "subtitle": "",
+  "theme": "editorial",
+  "title": "mekko",
+  "val": null,
+  "x": null,
+  "y": null
+ },
+ "verdict": {
+  "items": 6,
+  "ok": true
+ }
+}

@@ -204,9 +204,9 @@ def color(value, tokens=None, _depth=0):
         p = float(parts[2][:-1]) / 100
         return Color(a.r + (b.r - a.r) * p, a.g + (b.g - a.g) * p, a.b + (b.b - a.b) * p, a.a + (b.a - a.a) * p)
     near = _near(low, list(NAMED) + list(tokens))
-    raise error(f"'{text}' is not a color or a token", "write a hex color, rgb(), hsl(), a CSS color name, or a token "
-                f"({', '.join(sorted(k for k in tokens if isinstance(tokens[k], str) and not k.startswith('font'))[:8])})",
-                near)
+    names = ", ".join(sorted(k for k in tokens if isinstance(tokens[k], str) and not k.startswith("font"))[:8])
+    raise error(f"'{text}' is not a color" + (" or a token" if names else ""),
+                "write a hex color, rgb(), hsl()" + (f", a CSS color name, or a token ({names})" if names else " or a CSS color name"), near)
 
 
 def length(value, font_size=None):

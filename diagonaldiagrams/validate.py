@@ -47,6 +47,14 @@ def _validate_target(target, vtype="scatter", x=None, y=None, group=None, facet=
             return check(load_spec(target, "iso"))
         except ValueError as e:  # JSON's errors are ValueErrors
             return [{"msg": f"bad JSON: {e}", "fix": "strict JSON: double quotes, no trailing commas, no comments"}], []
+    if target.lower().endswith((".mmd", ".mermaid")):
+        from .mermaid import _mermaid_kind
+        from .mermaid_more import CHARTS, chart
+        with open(target, encoding="utf-8-sig") as f:
+            text = f.read()
+        word = _mermaid_kind(text)
+        if word in CHARTS:
+            return _check_mermaid_chart(text, word, chart, CHARTS[word])
     if vtype == "geo" or args.target.endswith(".csv"):
         from .plots import check_table
         try:
@@ -65,6 +73,23 @@ def _validate_target(target, vtype="scatter", x=None, y=None, group=None, facet=
             if not errors and isinstance(spec, dict):
                 errors.extend(_brand(args.target, spec, kind))
     return errors, warnings
+
+
+def _check_mermaid_chart(text, word, chart, kind):
+    """What a Mermaid mindmap, pie or journey says of itself, and the chart it is drawn as."""
+    import tempfile
+    try:
+        body, ext, _, warnings = chart(text, word)
+    except SpecError as e:
+        return [{"msg": e.msg, "fix": e.fix}], []
+    fd, path = tempfile.mkstemp(prefix="diagonaldiagrams-", suffix=ext)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as f:
+            f.write(body)
+        errors, more = _validate_target(path, kind, unbounded=True)
+    finally:
+        os.remove(path)
+    return errors, warnings + more
 
 
 def _brand(target, spec, kind):

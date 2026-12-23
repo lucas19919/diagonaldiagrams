@@ -1,0 +1,12 @@
+stateDiagram-v2
+  [*] --> Placed
+  Placed --> Checking : payment sent
+  state Paid <<choice>>
+  Checking --> Paid
+  Paid --> Packing : yes
+  Paid --> Placed : no
+  state Shipping {
+    Packing --> InTransit
+    InTransit : In transit
+  }
+  InTransit --> [*]

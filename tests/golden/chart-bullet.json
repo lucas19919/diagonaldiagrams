@@ -1,0 +1,40 @@
+{
+ "argv": [
+  "chart",
+  "bullet",
+  "tests/golden/inputs/charts/bullet.csv",
+  "--title",
+  "bullet"
+ ],
+ "exit": 0,
+ "html_sha256": "a04a969b588af1859114bc9024f8933b34a9fdd84aefae0faa632e1fe0e434f4",
+ "receipt": {
+  "a": null,
+  "b": null,
+  "budget": true,
+  "cmd": "chart",
+  "grid": true,
+  "group": null,
+  "hi": null,
+  "highlights": [],
+  "kind": "bullet",
+  "label": null,
+  "lo": null,
+  "markers": true,
+  "parent": null,
+  "receipt": 2,
+  "size": null,
+  "source": "",
+  "src": "bullet.csv",
+  "subtitle": "",
+  "theme": "editorial",
+  "title": "bullet",
+  "val": null,
+  "x": null,
+  "y": null
+ },
+ "verdict": {
+  "items": 3,
+  "ok": true
+ }
+}

@@ -120,6 +120,12 @@ def main():
     add("iso-three-tier", ["iso", ex("iso_three_tier.json")], ["example", "iso"])
     add("iso-rows", ["iso", ex("iso_rows.json")], ["example", "iso"])
     add("iso-rows-column", ["iso", ex("iso_rows.json"), "--fit", "column"], ["example", "iso", "flag"])
+    for name, argv in [("iso-view-checkout", ["arch", ex("checkout_groups.json"), "--view", "iso"]),
+                       ("iso-view-deploy", ["flow", ex("flow_decision.json"), "--view", "iso", "--theme", "blueprint"]),
+                       ("iso-view-load", ["arch", ex("load.json")]),
+                       ("mmd-order-states", ["mermaid", ex("order_states.mmd"), "--theme", "sand"]),
+                       ("mmd-launch", ["mermaid", ex("launch.mmd"), "--theme", "violet", "--palette", "vivid"])]:
+        add(name, argv, ["example", *(["mindmap"] if name == "mmd-launch" else [])])
     # examples/: data
     add("bar-latency", ["bar", ex("bar_latency.csv"), "--cat", "service", "--val", "p99_latency_ms"], ["example"])
     add("bar-latency-styled", ["bar", ex("bar_latency.csv"), "--cat", "service", "--val", "p99_latency_ms",

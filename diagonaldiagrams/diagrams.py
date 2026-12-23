@@ -48,7 +48,7 @@ def render_flow(spec, corners="editorial", auto=False, theme=None, sheets=(), em
     dr, W, H, extra = _layered(spec, "flow", nodes, t, sty, corners,
                                {"direction": _direction(spec), "trunk": True, "straight": True, "rank_gap": 48.0,
                                 "min_width": min_w - 2 * MARGIN, "prev": prev},
-                               min_w, "flow diagram", info=info, legend=bool(sentence))
+                               min_w, "flow diagram", info=info, legend=_has_legend(spec, sty, sentence))
     _legend(dr, t, sty, W, H, extra, LEGEND_RULE, LEGEND_TEXT, sentence, spec)
     out = _as_svg((dr, W, H), sty, embed)
     return _narrower(out, spec, narrow, info,
@@ -131,7 +131,7 @@ def render_arch(spec, corners="editorial", theme=None, sheets=(), embed=False, p
     dr, W, H, extra = _layered(spec, "arch", nodes, t, sty, corners,
                                {"direction": _direction(spec), "rank_gap": 64.0, "back": "ports", "balance": True,
                                 "min_width": min_w - 2 * MARGIN, "prev": prev},
-                               min_w, "architecture diagram", info=info, legend=bool(sentence))
+                               min_w, "architecture diagram", info=info, legend=_has_legend(spec, sty, sentence))
     _legend(dr, t, sty, W, H, extra, LEGEND_RULE, LEGEND_TEXT, sentence, spec)
     out = _as_svg((dr, W, H), sty, embed)
     return _narrower(out, spec, narrow, info,
@@ -462,6 +462,11 @@ def _bottom(t, sty, spec, W):
     return rows + ((sty.figure()["caption"]["font-size"] + 4) * len(lines) + 8 if lines else 0)
 
 
+def _has_legend(spec, sty, sentence):
+    """Does the figure's bottom hold anything? Then it needs room for the rule above it."""
+    return bool(sentence or spec.get("caption") or sty.legend_entries())
+
+
 def _legend(dr, t, sty, W, H, extra, rule_off, text_off, sentence, spec=None):
     """The bottom of the figure: the preset's sentence (only what the figure shows), the swatch rows
     for encodings and rule legends, then the caption, which together grew the canvas by `extra`.
@@ -669,7 +674,7 @@ def render_schema(spec, corners="editorial", theme=None, sheets=(), embed=False,
     min_w = _min_width(spec, t, sty, sentence)
     dr, W, H, extra = _layered(spec, "schema", nodes, t, sty, corners, dict(options, min_width=min_w - 2 * MARGIN), min_w,
                                "database schema", edges=relations, pins=pins, paint_node=card, tails=False, attach=attach,
-                               a11y_kind="relation", info=info, legend=bool(sentence), stack=True)
+                               a11y_kind="relation", info=info, legend=_has_legend(spec, sty, sentence), stack=True)
     _legend(dr, t, sty, W, H, extra, LEGEND_RULE, LEGEND_TEXT, sentence, spec)
     return _as_svg((dr, W, H), sty, embed)
 

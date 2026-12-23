@@ -1,0 +1,9 @@
+{
+  "name": "blueprint",
+  "extends": ["core"],
+  "tokens": {
+    "paper": "#123a63", "ink": "#f2f7fc", "muted": "#bcd3ea", "soft": "#a5c1dd", "rule": "rgba(242,247,252,0.18)",
+    "accent": "#ffc857", "accent-tint": "rgba(255,200,87,0.14)", "link": "#7fc4ff", "card": "#1b4a7a", "line": "#7fa3c7",
+    "shade-light": "rgba(255,255,255,0.18)", "shade-dark": "rgba(0,0,0,0.35)"
+  }
+}

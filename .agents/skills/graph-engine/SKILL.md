@@ -28,7 +28,8 @@ It prints one line of JSON:
 
 `-->` arrow, `---` line, `-.->` dashed, `==>` or `:::focal` coral, `[(x)]` store, `subgraph` a frame,
 `fa:fa-database` an icon. Mermaid's own colors (`style`, `classDef`) are not drawn. In a sequence, `alt` and `loop`
-become `[guards]` on their messages, and a note is added to a message in brackets.
+become `[guards]` on their messages, and a note is added to a message in brackets. `stateDiagram-v2`, `mindmap`,
+`pie` and `journey` are read too.
 
 ## Everything else
 
@@ -37,10 +38,13 @@ become `[guards]` on their messages, and a note is added to a message in bracket
 - `flow`, `arch`, `seq`, `schema`, `iso` (a 3D stack of layers) take JSON: `diagonaldiagrams arch spec.json -o arch.svg`
 - `bar data.csv --cat COL --val COL`, `line` and `scatter` with `--x COL --y COL`, `geo` with `--lat COL --lon COL`.
   All take `--title`, `--subtitle`, `--highlight VALUE`; bar, line and scatter take `--group COL`
-- `chart KIND FILE` draws the other kinds: sankey, gantt, heatmap, treemap, radar, math and more
+- `chart KIND FILE` draws the other kinds: sankey, gantt, heatmap, 3D columns, Venn, mind map, math and more
 
 Say where a diagram will be read: `--fit column` for a README, docs page or chat (narrow, any height), `--fit page` for
 print, or `--fit slide` (the default).
+
+`--view iso` draws a flow, an arch or a Mermaid flowchart as 3D blocks. `--theme` (ink, print, blueprint, sand, violet),
+`--accent COLOR` and `--palette COLORS` recolor any figure.
 
 Titles state the finding. Color at most two things coral. Split a figure that a warning calls hard to read.
 

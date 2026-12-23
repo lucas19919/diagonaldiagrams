@@ -90,14 +90,15 @@ def ordered(vals):
 
 # --- the frame ---
 
-def begin(opt, ph, left=78, right=44, W=760, cats=None, xaxis=False, key=(), xname="", yname="", extra=0):
+def begin(opt, ph, left=78, right=44, W=760, cats=None, xaxis=False, key=(), xname="", yname="", extra=0, under=0):
     """Open a figure whose plot is ph high. cats are category names under it, xaxis leaves room for tick
-    labels, key is (color, name) pairs, xname and yname title the axes, extra is more room below."""
+    labels, key is (color, name) pairs, xname and yname title the axes, under is more room below the plot
+    and extra below the key."""
     t = opt["t"]
     head, hh = figure_heading(t, opt["title"], opt["sub"])
     f = SimpleNamespace(opt=opt, t=t, W=W, ox=left, oy=hh + (26 if yname else 10), pw=W - left - right, ph=ph,
                         parts=[], cut=[], xs=[])
-    y = f.oy + ph
+    y = f.oy + ph + under
     if cats:
         y += _categories(f, cats)
     elif xaxis:

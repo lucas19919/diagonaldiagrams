@@ -15,7 +15,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspa
 from diagonaldiagrams._data import date, date_ticks, number  # noqa: E402
 from diagonaldiagrams._draw import axis_ticks, nice_ticks, tick_labels  # noqa: E402
 from diagonaldiagrams.audit import _report  # noqa: E402
-from diagonaldiagrams.charts import kinds  # noqa: E402
+from diagonaldiagrams.charts import kinds, more  # noqa: E402
 from diagonaldiagrams.charts.catalog import KINDS, REMOVED, _chart_meta  # noqa: E402
 from diagonaldiagrams.charts.mathplot import _math_parse, _math_sample, _math_value  # noqa: E402
 from diagonaldiagrams.charts.render import render_chart  # noqa: E402
@@ -139,7 +139,7 @@ class Refused(Case):
 
 class Examples(Case):
     def test_every_kind_is_drawn_from_its_example_and_passes_the_audit(self):
-        self.assertEqual({n for n in KINDS if n != "math"}, {n[3:] for n in dir(kinds) if n.startswith("_c_")})
+        self.assertEqual({n for n in KINDS if n != "math"}, {n[3:] for m in (kinds, more) for n in dir(m) if n.startswith("_c_")})
         for kind, meta in _chart_meta().items():
             with self.subTest(kind=kind):
                 flags = dict(re.findall(r"--(\w+) (\w+)", meta["run"]))
@@ -163,6 +163,39 @@ class Geometry(Case):
         got = [w * h for _, _, w, h in self.rects(self.draw("treemap", "name,parent,val\nR,,\nA,R,60\nB,R,30\nC,R,10\n"))]
         self.assertEqual(len(got), 3)
         self.near(sorted(v / sum(got) for v in got), [0.1, 0.3, 0.6], 2)
+
+    def test_columns3d_heights_and_no_value_hidden(self):
+        vals = [90, 5, 60, 8, 95, 12, 3, 70, 4]
+        rows = "x,y,val\n" + "".join(f"{x},{y},{v}\n" for (x, y), v in zip(((x, y) for x in "abc" for y in "pqr"), vals))
+        root = self.draw("columns3d", rows)
+        boxes = {e.get("data-solid"): [float(v) for v in e.get("data-box3").split()] for e in root.iter(SVG + "polygon") if e.get("data-box3")}
+        self.near([boxes[f"{x}, {y}"][5] / boxes["b, q"][5] for x in "abc" for y in "pqr"], [v / 95 for v in vals], 1)
+        self.assertEqual(_report(root, self.svg, self.svg)["errors"], [])
+
+    def test_mekko_widths_and_heights_are_shares(self):
+        got = self.rects(self.draw("mekko", "cat,group,val\nA,p,30\nA,q,10\nB,p,60\nB,q,60\n"))[:4]
+        self.near([got[2][2] / got[0][2], got[0][3] / got[1][3], got[2][3] / got[3][3]], [3, 3, 1], 1)
+
+    def test_pareto_sorts_and_counts_to_80(self):
+        root = self.draw("pareto", "cat,val\nA,10\nB,60\nC,25\nD,5\n")
+        self.assertIn("2 of 4 make 80%", self.svg)
+        heights = [r[3] for r in self.rects(root)[:4]]
+        self.assertEqual(heights, sorted(heights, reverse=True))
+
+    def test_hexbin_counts_every_row(self):
+        self.draw("hexbin", "x,y\n" + "1,1\n" * 7 + "9,9\n")
+        self.assertIn("n=8", self.svg)
+        self.assertIn(">7<", self.svg)
+
+    def test_venn_writes_a_shared_item_once(self):
+        self.draw("venn", {"sets": [{"name": "A", "items": ["one", "both"]}, {"name": "B", "items": ["both", "two"]}]})
+        self.assertEqual(self.svg.count(">both<"), 1)
+        with self.assertRaises(SpecError):
+            self.draw("venn", {"sets": [{"name": n, "items": []} for n in "ABCD"]})
+
+    def test_mindmap_needs_one_center(self):
+        with self.assertRaises(SpecError):
+            self.draw("mindmap", {"nodes": [{"id": "a", "name": "A"}, {"id": "b", "name": "B"}]})
 
     def test_funnel_widths(self):
         got = [r[2] for r in self.rects(self.draw("funnel", "cat,val\nA,50\nB,200\nC,100\n"))]  # one that grows stays inside

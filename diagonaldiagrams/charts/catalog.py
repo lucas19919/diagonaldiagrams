@@ -18,6 +18,7 @@ NAMES = {
     "bar": ("bar", "bars"), "line": ("line", "lines"), "date": ("date", "day", "at"), "label": ("label", "name"),
     "start": ("start", "from", "begin"), "end": ("end", "to", "finish"), "at": ("at", "date", "when", "x"),
     "score": ("score", "val", "value"), "note": ("note",), "sub": ("sub", "title", "role"), "edge": ("label", "edge"),
+    "target": ("target", "goal", "plan", "budget"),
 }
 
 _CAT_VAL = {"cat": ("text", "label", "x"), "val": ("number", "val", "y")}
@@ -167,6 +168,32 @@ KINDS = {
                          "sign ln log exp min max. log is base 10, ln is natural, sin 2x is sin(2x). x is -10 to 10 unless set.",
              "most": {"equations": 8},
              "example": {"xmin": -6.3, "xmax": 6.3, "equations": ["y = sin(x)", "y = x/4"]}},
+    "columns3d": {"draws": "Isometric columns on a floor, x by y; height and the number on top are val. No column hides another's top.",
+                  "columns": {"x": ("text", "x", "cat"), "y": ("text", "y", "group"), "val": ("number", "val")},
+                  "most": {"columns": 48},
+                  "example": "x,y,val\nQ1,North,12\nQ2,North,18\nQ1,South,9\nQ2,South,14\n"},
+    "venn": {"draws": "2 or 3 circles. An item listed in several sets is written where they overlap.",
+             "json": "sets[{name, items[]}]", "most": {"sets": 3},
+             "example": {"sets": [{"name": "Fast", "items": ["Go", "Rust"]}, {"name": "Easy", "items": ["Go", "Python"]}]}},
+    "mindmap": {"draws": "One center with its branches to both sides, a color each.",
+                "columns": {"id": ("text",), "name": ("text", "label"), "parent?": ("text", "parent")},
+                "rows": "nodes", "most": {"nodes": 60},
+                "example": {"nodes": [{"id": "a", "name": "Launch"}, {"id": "b", "name": "Product", "parent": "a"},
+                                      {"id": "c", "name": "Beta", "parent": "b"}, {"id": "d", "name": "Press", "parent": "a"}]}},
+    "mekko": {"draws": "Marimekko: a bar per cat as wide as its share of all, split into its groups' shares.",
+              "columns": {"cat": ("text", "x", "label"), "group": ("text", "group"), "val": ("number", "val", "y")},
+              "most": {"categories": 10, "groups": 8},
+              "example": "cat,group,val\nEU,Pro,30\nEU,Free,20\nUS,Pro,60\nUS,Free,40\n"},
+    "bullet": {"draws": "A bar per cat with a mark at its target, all on one scale.",
+               "columns": {"cat": ("text", "label", "x"), "val": ("number", "val", "y"), "target": ("number", "b", "hi")},
+               "most": {"rows": 16},
+               "example": "cat,val,target\nSales,82,90\nTrials,64,50\n"},
+    "pareto": {"draws": "Bars from largest to smallest, a line for their running share, and a rule at 80%.",
+               "columns": _CAT_VAL, "most": {"categories": 16},
+               "example": "cat,val\nTimeouts,48\nBad input,21\nAuth,9\nOther,4\n"},
+    "hexbin": {"draws": "Thousands of points as hexagons; color follows how many fall in each.",
+               "columns": {"x": ("number", "x"), "y": ("number", "y")},
+               "example": "x,y\n1,2\n1.1,2.1\n1.2,2\n3,4\n5,3\n"},
 }
 
 # Kinds that were removed: what draws the same thing now, or None when nothing does.
@@ -176,7 +203,7 @@ REMOVED = {
     "er": "schema", "dag": "flow", "state": "flow", "bpmn": "flow", "flowsheet": "flow", "decision": "flow",
     "process": "seq", "context": "arch", "container": "arch", "component": "arch", "deploy": "arch", "nested": "arch",
     "integration": "arch", "current": "arch", "point": "geo", "cluster": "geo", "print": "geo, then export --to pdf",
-    "contour": None, "venn": None, "kg": None, "uml": None, "force": None, "radial": None, "wardley": None,
+    "contour": None, "kg": None, "uml": None, "force": None, "radial": None, "wardley": None,
     "story": None, "heatgeo": None, "terrain": None,
 }
 

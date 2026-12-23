@@ -1,0 +1,9 @@
+{
+  "name": "sand",
+  "extends": ["core"],
+  "tokens": {
+    "paper": "#f7f1e5", "ink": "#3b2f25", "muted": "#6b5a49", "soft": "#75654f", "rule": "rgba(59,47,37,0.14)",
+    "accent": "#b5482a", "accent-tint": "rgba(181,72,42,0.09)", "link": "#2f6b5e", "card": "#fffdf8", "line": "#96846d",
+    "shade-light": "rgba(255,255,255,0.35)", "shade-dark": "rgba(59,47,37,0.35)"
+  }
+}

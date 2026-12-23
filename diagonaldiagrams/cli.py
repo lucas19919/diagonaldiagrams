@@ -5,7 +5,7 @@ from . import __version__  # noqa: F401
 from ._issues import _SPEC_KEYS
 from ._lazy import lazy
 from ._output import emit, out_base, save_receipt, write_out
-from ._theme import THEMES, get_theme
+from ._theme import THEMES, get_theme, set_colors
 from .args import DIAGRAMS, near, read
 from .errors import SpecError, UsageError
 from .figures import DATA, draw_data, draw_diagram, with_flags
@@ -67,8 +67,8 @@ def _brand_check(cfg, a, spec, theme, sheets):
         from .style.styler import Styler
         sty = Styler(spec, a.cmd, theme, a.corners, sheets)
     issues = sty.off_brand(cfg.palette, cfg.fonts)
-    if a.theme_file and cfg.palette is not None:
-        issues += cfg.off_palette(a.theme_file, theme)
+    if (a.theme_file or a.accent) and cfg.palette is not None:
+        issues += cfg.off_palette(a.theme_file or "--accent", theme)
     if issues:
         raise Refused(issues)
 
@@ -81,7 +81,7 @@ def _settings(a, source):
     a.theme = a.theme or cfg.defaults.get("theme") or "editorial"
     if hasattr(a, "corners"):
         a.corners = a.corners or cfg.defaults.get("corners") or "editorial"
-    return cfg, get_theme(a.theme, a.theme_file)
+    return cfg, set_colors(get_theme(a.theme, a.theme_file), a.accent, a.palette)
 
 
 def _receipt(a, theme, payload, scene=None, sheets=None):
@@ -205,10 +205,14 @@ def _diagram(a):
     _spec_to_file(a)
     if a.cmd == "mermaid":
         with open(a.spec, encoding="utf-8-sig") as f:
-            kind = _mermaid_kind(f.read())
+            text = f.read()
+        kind = _mermaid_kind(text)
         if kind not in ("flow", "seq", "schema"):
+            from .mermaid_more import CHARTS
+            if kind in CHARTS:
+                return _mermaid_chart(a, text, kind)
             _refuse(f"Mermaid's {kind} is not read" if kind else "this doesn't start with a Mermaid diagram type",
-                    "start with flowchart TD, sequenceDiagram or erDiagram; describe lists the other figures")
+                    "start with flowchart TD, stateDiagram-v2, sequenceDiagram, erDiagram, mindmap, pie or journey; describe lists the other figures")
         a.cmd = kind
     kind = a.cmd
     warnings = _checked(*_validate_target(a.spec, "iso" if kind == "iso" else "spec", kind=None if kind == "iso" else kind))
@@ -226,6 +230,10 @@ def _diagram(a):
     iso = kind == "iso" or spec.get("view") == "iso"
     if spec.get("view") == "iso" and kind not in ("flow", "arch"):
         _refuse(f"a {kind} has no iso view", "--view iso draws a flow, an arch or a Mermaid flowchart; iso draws layers")
+    if iso and spec.get("notes"):
+        warnings.append({"msg": f"the iso view leaves out {len(spec['notes'])} note(s)", "fix": "say it in the subtitle or caption, or draw it flat"})
+    if not iso and '"height"' in json.dumps([spec.get("style"), sheets, [n.get("style") for n in spec.get("nodes") or []]], default=str):
+        warnings.append({"msg": "height does nothing in a flat view", "fix": 'it says how tall a block stands: add "view": "iso"'})
     old, at, old_layers = _previous(a) if not iso else (None, None, None)
     info = {}  # the layout's layers, for the verdict and the page (diff reads them back)
     auto = getattr(a, "auto", False)
@@ -248,6 +256,23 @@ def _diagram(a):
     drawn.update({k: v for k, v in (("fit", a.fit), ("view", getattr(a, "view", None))) if v})
     save_receipt(a.o, _receipt(a, theme, drawn, _drawn_scene(spec, kind), sheets))
     return _report(a, path, warnings, changed=changed, info=info)
+
+
+def _mermaid_chart(a, text, word):
+    """A Mermaid mindmap, pie or journey, drawn as the chart of that kind from a data file beside the output."""
+    from .mermaid_more import CHARTS, chart
+    body, ext, title, warnings = chart(text, word)
+    path = out_base(a.o) + ".data" + ext
+    os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as f:
+        f.write(body)
+    b = read(["chart", "-o", a.o, "--title", title, "--no-budget", "--", CHARTS[word], path])  # the author chose its size
+    vars(b).update({k: getattr(a, k) for k in ("theme", "theme_file", "accent", "palette", "no_audit", "outline")})
+    unread = [f"--{k.replace('_', '-')}" for k in ("fit", "view", "caption", "figure", "corners", "style", "font", "embed_fonts") if getattr(a, k)]
+    if unread:
+        warnings.append({"msg": f"{', '.join(unread)} changes nothing in a {word}", "fix": "leave it out"})
+    b.said = warnings
+    return _data(b)
 
 
 def _callouts(a):
@@ -283,7 +308,7 @@ def _data(a):
         found = _validate_target(src, "geo", a.lon, a.lat)
     else:
         found = _validate_target(src, a.cmd, a.x, a.y, a.group, getattr(a, "facet", None))
-    warnings = _checked(*found)
+    warnings = getattr(a, "said", []) + _checked(*found)
     _, theme = _settings(a, src)
     r = {"cmd": a.cmd, **{f: getattr(a, f) for f in fields}, "theme": theme.get("_name"), "grid": a.grid, "markers": a.markers,
          "highlights": a.highlight}

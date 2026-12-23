@@ -96,6 +96,12 @@ class Editable(unittest.TestCase):
         _, text = self.export('flowchart TD\nA["List<T>"] --> B', "drawio")
         self.assertIn("<b>List&lt;T&gt;</b>", [c.get("value") for c in ET.fromstring(text).iter("mxCell")])
 
+    def test_an_isometric_figure_is_flat_in_an_editor(self):
+        flow = "flowchart TD\nA[One] --> B[Two] --> C[Three]"
+        _, flat = self.export(flow, "drawio")
+        _, iso = self.export("---\nview: iso\n---\n" + flow, "drawio")
+        self.assertEqual(iso, flat)
+
     def test_what_a_chart_loses_is_said(self):
         lanes = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "golden", "inputs", "charts", "swim.json")
         said, _ = self.export(None, "drawio", kind="swim", path=lanes)

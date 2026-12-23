@@ -1,0 +1,53 @@
+{
+ "argv": [
+  "mermaid",
+  "examples/launch.mmd",
+  "--theme",
+  "violet",
+  "--palette",
+  "vivid"
+ ],
+ "exit": 0,
+ "html_sha256": "139efcdda236b472d92d6e11812e8c3c659a32633b4bb020b82bb9f250885792",
+ "receipt": {
+  "a": null,
+  "b": null,
+  "budget": false,
+  "cmd": "chart",
+  "grid": true,
+  "group": null,
+  "hi": null,
+  "highlights": [],
+  "kind": "mindmap",
+  "label": null,
+  "lo": null,
+  "markers": true,
+  "parent": null,
+  "receipt": 2,
+  "size": null,
+  "source": "",
+  "src": "mmd-launch.data.json",
+  "subtitle": "",
+  "theme": "violet",
+  "theme_overrides": {
+   "series": [
+    "#4059ad",
+    "#e4572e",
+    "#17a398",
+    "#f3a712",
+    "#8d5a97",
+    "#5fa8d3",
+    "#a8c256",
+    "#5c4742"
+   ]
+  },
+  "title": "",
+  "val": null,
+  "x": null,
+  "y": null
+ },
+ "verdict": {
+  "items": 15,
+  "ok": true
+ }
+}

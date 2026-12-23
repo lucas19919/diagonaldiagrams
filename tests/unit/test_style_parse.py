@@ -115,7 +115,7 @@ class Properties(unittest.TestCase):
         self.assertEqual(cm.exception.code, "bad-style")
 
     def test_a_property_nothing_draws_is_an_error(self):
-        for prop in ("padding", "height", "sketch", "text-align", "marker-end", "router", "icon-color", "legend-position"):
+        for prop in ("padding", "sketch", "text-align", "marker-end", "router", "icon-color", "legend-position"):
             with self.assertRaises(SpecError) as cm:
                 parse.value(prop, "4")
             self.assertIn("box-shadow", cm.exception.fix)  # the fix lists the ones that do

@@ -1,0 +1,20 @@
+{
+  "title": "Search takes most of the load",
+  "sub": "Taller and darker = more requests a second",
+  "view": "iso",
+  "nodes": [
+    {"id": "edge", "name": "Edge", "data": {"rps": 900}},
+    {"id": "search", "name": "Search", "data": {"rps": 640}},
+    {"id": "cart", "name": "Cart", "data": {"rps": 180}},
+    {"id": "index", "name": "Index", "tag": "STORE", "data": {"rps": 610}},
+    {"id": "pay", "name": "Payments", "data": {"rps": 60}}
+  ],
+  "edges": [
+    {"from": "edge", "to": "search"}, {"from": "edge", "to": "cart"},
+    {"from": "search", "to": "index"}, {"from": "cart", "to": "pay"}
+  ],
+  "style": {"rules": {"node": {
+    "height": {"field": "rps", "scale": {"range": [14, 90]}},
+    "fill": {"field": "rps", "scale": {"type": "sequential", "range": ["#e8eefc", "#4059ad"]}}
+  }}}
+}

@@ -2,7 +2,7 @@
 from ..errors import SpecError
 from .._issues import _vissue
 from .._theme import THEME
-from . import kinds
+from . import kinds, more
 from ._base import load_input
 from .catalog import KINDS, removed
 from .mathplot import _c_math, _math_compile_item, _math_items, math_spec
@@ -25,7 +25,7 @@ def render_chart(kind, path, title="", subtitle="", source="", theme=None, x=Non
            "title": title or str(said.get("title") or kind), "sub": subtitle or str(said.get("sub") or said.get("subtitle") or ""),
            "source": source, "t": theme or THEME, "grid": grid, "markers": markers, "highlights": highlights or [],
            "unbounded": unbounded, **dict(zip(_FLAGS, (x, y, group, size, label, parent, val, a, b, lo, hi)))}
-    return (_c_math if kind == "math" else getattr(kinds, "_c_" + kind))(opt)
+    return (_c_math if kind == "math" else getattr(kinds, "_c_" + kind, None) or getattr(more, "_c_" + kind))(opt)
 
 
 def _validate_math_spec(spec, errors, warnings):

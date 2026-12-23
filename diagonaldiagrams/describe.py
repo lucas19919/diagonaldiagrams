@@ -4,10 +4,11 @@ from ._draw import ICONS
 from .charts.catalog import _chart_meta
 
 FIT = "slide (default) wraps near 4:3 | page wraps toward portrait | column about 640 px wide, no wrap. As size.fit or --fit"
+VIEW = "flat (default) | iso: the same diagram as 3D blocks on a floor. A style's height sets how tall a block stands"
 FOCAL = "bool, at most 2: drawn in the accent"
 _CELLS = ("1,200, $300, 12% and (45) are read as numbers. A cell that is no number is an error; a row with a blank one is "
           "left out and counted in a warning")
-_LOOKS = "--title --subtitle --source --theme --no-grid --no-markers"
+_LOOKS = "--title --subtitle --source --theme --accent --palette --no-grid --no-markers"
 
 
 DESCRIBE = {
@@ -53,6 +54,7 @@ DESCRIBE = {
                  "tag": "a kind the shape does not say, e.g. MANUAL", "focal": FOCAL, "rank": "row, 0 on top; automatic when left out",
                  "lane": "-1 | 0 | 1; automatic when left out"},
         "edge": {"from": "id", "to": "id", "label": "always on a decision's exits, at most 3", "focal": "bool: the main path"},
+        "view": VIEW,
         "size": FIT,
         "budgets": {"nodes": 9, "edges": 12, "focal": 2, "over": "a warning; split it, or budget false"},
         "example": {"title": "Deploy", "nodes": [{"id": "a", "shape": "oval", "name": "Push"}, {"id": "d", "shape": "diamond", "name": "Risky?", "focal": True},
@@ -64,6 +66,7 @@ DESCRIBE = {
         "reads": "JSON title, sub, nodes[], edges[], groups[]",
         "node": {"id": "", "name": "service", "layer": "row, 0 on top", "sub": "tech, e.g. Go:8080", "tag": "UI|API|SVC|STORE", "icon": "describe icons lists them", "focal": FOCAL},
         "edge": {"from": "id", "to": "id", "label": "verb", "proto": "https: blue arrow", "async": "bool: dashed", "focal": "bool"},
+        "view": VIEW,
         "size": FIT,
         "budgets": {"nodes": 9, "edges": 12, "over": "a warning; one view per level, or budget false"},
         "example": {"title": "Shop", "nodes": [{"id": "w", "name": "Web", "layer": 0, "tag": "UI"}, {"id": "a", "name": "Orders", "layer": 1, "sub": "Go:8080", "focal": True},
@@ -109,7 +112,7 @@ DESCRIBE = {
         "run": "diagonaldiagrams iso SPEC.json -o OUT.svg",
     },
     "mermaid": {
-        "reads": "Mermaid text: flowchart or graph, sequenceDiagram, erDiagram. Drawn and checked like flow, seq and schema",
+        "reads": "Mermaid text: flowchart or graph, stateDiagram, sequenceDiagram, erDiagram, mindmap, pie, journey",
         "flowchart": {
             "nodes": "A[step]  A(step)  A([start or end])  A((start or end))  A{decision?}  A[(store)]",
             "arrows": "A --> B   A -->|label| B   A -- label --> B   A -.-> B (dashed)   A ==> B (focal)   A & B --> C",
@@ -117,7 +120,8 @@ DESCRIBE = {
         },
         "sequenceDiagram": "participant A as Name | actor U as User | A->>B: call | B-->>A: reply | A-)B: async event",
         "erDiagram": "A ||--o{ B : verb | A { type name PK }",
-        "fit": "--fit, or fit: column in the front matter between --- lines",
+        "stateDiagram-v2": "[*] --> A : event | A : what it does | state B <<choice>> | state C { ... }",
+        "fit": "--fit and --view, or fit: column and view: iso in the front matter between --- lines",
         "not drawn": "classDef and style colors; alt and loop become [guards] on their messages",
         "example": "flowchart TD\n  A([Push]) --> B{Risky?}\n  B -->|yes| C[Review]\n  B -->|no| D([Ship])\n  C --> D",
         "run": "diagonaldiagrams mermaid DIAGRAM.mmd -o OUT.svg",
@@ -167,14 +171,14 @@ DESCRIBE["style"] = None  # built on request: it reads the style package, which 
 def describe_style():
     """The style system, from the code that reads it, so this never drifts from what it accepts."""
     from .style import parse, select
-    from .style.tokens import tokens
+    from .style.tokens import THEME_NAMES, tokens
 
     def kind(k):
         return "|".join(k) if isinstance(k, tuple) else k
     return {
         "use": "--style FILE (repeatable; later files win) and --font FAMILY on flow, arch, seq and schema; a spec's "
                "\"style\" (one stylesheet or a list); an element's own \"style\"; options.style in MCP and the API",
-        "sheet": {"name": "brand", "extends": ["editorial | ink | print"], "tokens": {"accent": "#7c3aed"},
+        "sheet": {"name": "brand", "extends": [" | ".join(THEME_NAMES)], "tokens": {"accent": "#7c3aed"},
                   "rules": {"SELECTOR": {"PROPERTY": "VALUE"}}},
         "cascade": "theme < preset < spec style < --style files < element style < policy; within one sheet the more "
                    "specific selector wins, then the later rule; text properties inherit",

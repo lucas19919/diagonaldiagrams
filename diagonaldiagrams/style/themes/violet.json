@@ -1,0 +1,9 @@
+{
+  "name": "violet",
+  "extends": ["core"],
+  "tokens": {
+    "paper": "#ffffff", "ink": "#1e1b3a", "muted": "#55527a", "soft": "#67648a", "rule": "rgba(30,27,58,0.12)",
+    "accent": "#7c3aed", "accent-tint": "rgba(124,58,237,0.08)", "link": "#0e7490", "card": "#ffffff", "line": "#8683a5",
+    "shade-light": "rgba(255,255,255,0.35)", "shade-dark": "rgba(30,27,58,0.35)"
+  }
+}

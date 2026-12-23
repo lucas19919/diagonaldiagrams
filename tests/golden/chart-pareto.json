@@ -1,0 +1,40 @@
+{
+ "argv": [
+  "chart",
+  "pareto",
+  "tests/golden/inputs/charts/pareto.csv",
+  "--title",
+  "pareto"
+ ],
+ "exit": 0,
+ "html_sha256": "1a329314809d5eaca83cab767c38f6fc242fb77eb16c980f751bbdd192e47603",
+ "receipt": {
+  "a": null,
+  "b": null,
+  "budget": true,
+  "cmd": "chart",
+  "grid": true,
+  "group": null,
+  "hi": null,
+  "highlights": [],
+  "kind": "pareto",
+  "label": null,
+  "lo": null,
+  "markers": true,
+  "parent": null,
+  "receipt": 2,
+  "size": null,
+  "source": "",
+  "src": "pareto.csv",
+  "subtitle": "",
+  "theme": "editorial",
+  "title": "pareto",
+  "val": null,
+  "x": null,
+  "y": null
+ },
+ "verdict": {
+  "items": 4,
+  "ok": true
+ }
+}

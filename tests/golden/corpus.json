@@ -313,6 +313,69 @@
   ]
  },
  {
+  "name": "iso-view-checkout",
+  "argv": [
+   "arch",
+   "examples/checkout_groups.json",
+   "--view",
+   "iso"
+  ],
+  "tags": [
+   "example"
+  ]
+ },
+ {
+  "name": "iso-view-deploy",
+  "argv": [
+   "flow",
+   "examples/flow_decision.json",
+   "--view",
+   "iso",
+   "--theme",
+   "blueprint"
+  ],
+  "tags": [
+   "example"
+  ]
+ },
+ {
+  "name": "iso-view-load",
+  "argv": [
+   "arch",
+   "examples/load.json"
+  ],
+  "tags": [
+   "example"
+  ]
+ },
+ {
+  "name": "mmd-order-states",
+  "argv": [
+   "mermaid",
+   "examples/order_states.mmd",
+   "--theme",
+   "sand"
+  ],
+  "tags": [
+   "example"
+  ]
+ },
+ {
+  "name": "mmd-launch",
+  "argv": [
+   "mermaid",
+   "examples/launch.mmd",
+   "--theme",
+   "violet",
+   "--palette",
+   "vivid"
+  ],
+  "tags": [
+   "example",
+   "mindmap"
+  ]
+ },
+ {
   "name": "bar-latency",
   "argv": [
    "bar",
@@ -854,6 +917,71 @@
   ]
  },
  {
+  "name": "chart-columns3d",
+  "argv": [
+   "chart",
+   "columns3d",
+   "tests/golden/inputs/charts/columns3d.csv",
+   "--title",
+   "columns3d"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-mekko",
+  "argv": [
+   "chart",
+   "mekko",
+   "tests/golden/inputs/charts/mekko.csv",
+   "--title",
+   "mekko"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-bullet",
+  "argv": [
+   "chart",
+   "bullet",
+   "tests/golden/inputs/charts/bullet.csv",
+   "--title",
+   "bullet"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-pareto",
+  "argv": [
+   "chart",
+   "pareto",
+   "tests/golden/inputs/charts/pareto.csv",
+   "--title",
+   "pareto"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-hexbin",
+  "argv": [
+   "chart",
+   "hexbin",
+   "tests/golden/inputs/charts/hexbin.csv",
+   "--title",
+   "hexbin"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
   "name": "chart-od",
   "argv": [
    "chart",
@@ -874,6 +1002,32 @@
    "tests/golden/inputs/charts/tree.json",
    "--title",
    "tree"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-venn",
+  "argv": [
+   "chart",
+   "venn",
+   "tests/golden/inputs/charts/venn.json",
+   "--title",
+   "venn"
+  ],
+  "tags": [
+   "chart"
+  ]
+ },
+ {
+  "name": "chart-mindmap",
+  "argv": [
+   "chart",
+   "mindmap",
+   "tests/golden/inputs/charts/mindmap.json",
+   "--title",
+   "mindmap"
   ],
   "tags": [
    "chart"

@@ -67,9 +67,10 @@ is correct by construction, and the audit is a safety net, not a repair loop.
 | --- | --- |
 | `cli.py`, `api.py`, `mcp.py` | the command line, the Python API, the MCP server |
 | `diagrams.py` | flow, arch, seq and schema over the layout kernels |
+| `blocks.py` | the isometric view of a flow or arch: the same layout, drawn as blocks on a floor |
 | `iso.py` | the 3D toolkit (an isometric projection that orders whole solids) and the `iso` layer stack |
 | `plots.py`, `charts/`, `geo.py` | bar, line, scatter, the `chart <kind>` figures, maps |
-| `scene/`, `inputs/`, `mermaid.py` | the scene model and the formats that compile to it |
+| `scene/`, `inputs/`, `mermaid.py`, `mermaid_more.py` | the scene model and the formats that compile to it |
 | `style/`, `text/`, `deco.py` | styles, text layout and fonts, borders and decorations |
 | `layout/`, `route/` | where things go, and where labels go |
 | `paint.py`, `_draw.py`, `displaylist.py` | painting and the display list |

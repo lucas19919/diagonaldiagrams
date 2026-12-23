@@ -94,7 +94,8 @@ class Styler:
         name = theme.get("_name")
         base = name if name in THEME_NAMES else "editorial"
         plain = v1_theme(base)
-        overrides = {token_name(k): v for k, v in theme.items() if not k.startswith("_") and plain.get(k) != v}
+        overrides = {"categorical" if k == "series" else token_name(k): v for k, v in theme.items()
+                     if not k.startswith("_") and plain.get(k) != v}
         preset = _copied(sheet(kind))
         node_rule = preset.setdefault("rules", {}).setdefault("node", {})
         node_rule.setdefault("border-radius", CORNER_RX.get(corners, 6))  # --corners, as a rule

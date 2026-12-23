@@ -110,3 +110,5 @@ jobs:
         run: python tests/fuzz/run.py --n 200 --seed 20000 --strict
       - name: Strict fuzz harness, directions, nested frames and looped chains
         run: python tests/fuzz/run.py --n 120 --seed 5000 --kinds flow+ arch+ chain --strict
+      - name: Strict fuzz harness, the isometric view
+        run: python tests/fuzz/run.py --n 80 --seed 9000 --view iso --strict

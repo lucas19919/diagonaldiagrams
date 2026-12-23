@@ -58,8 +58,9 @@ def from_v1(spec, kind=None):
     if kind in ("flow", "arch"):
         nodes, edges = _items(rest, "nodes"), rest.pop("edges", None)
         rest.pop("nodes", None)
-        if kind == "arch" and nodes is not None:
-            nodes = [dict(n, layer=n.get("layer", 0)) if isinstance(n, dict) else n for n in nodes]
+        # with no layer given at all, the arrows decide the rows
+        if kind == "arch" and nodes is not None and any(isinstance(n, dict) and ("layer" in n or "rank" in n) for n in nodes):
+            nodes = [dict(n, layer=n.get("layer", n.get("rank", 0))) if isinstance(n, dict) else n for n in nodes]
             rows = {}
             for n in nodes:
                 if isinstance(n, dict) and "id" in n:

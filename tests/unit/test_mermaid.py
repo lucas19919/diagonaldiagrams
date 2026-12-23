@@ -1,12 +1,15 @@
 """The Mermaid parser: every line is drawn, said another way, or refused; never quietly changed.
 Run: py -3 -m unittest discover tests/unit"""
+import json
 import os
 import sys
 import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
+from diagonaldiagrams.errors import SpecError  # noqa: E402
 from diagonaldiagrams.mermaid import _mermaid_kind, _mermaid_spec  # noqa: E402
+from diagonaldiagrams.mermaid_more import chart  # noqa: E402
 
 
 def edges(spec):
@@ -215,6 +218,45 @@ class Kinds(unittest.TestCase):
         spec = _mermaid_spec('---\ntitle: "C# one"\nfit: Column # where\n---\nflowchart TD\nA --> B')
         self.assertEqual((spec["title"], spec["size"]), ("C# one", {"fit": "column"}))
         self.assertIn("fit", _mermaid_spec("---\nfit: wall\n---\nflowchart TD\nA --> B")["_errors"][0]["msg"])
+
+
+class State(Case):
+    head = "stateDiagram-v2"
+
+    def test_states_become_a_flow(self):
+        spec = self.read("[*] --> Idle", "Idle --> Busy : job", "Busy : working", "state Ok <<choice>>", "Busy --> Ok", "Ok --> [*] : yes", "Ok --> Idle : no")
+        self.assertEqual(edges(spec), ["start>Idle", "Idle>Busy job", "Busy>Ok", "Ok>end yes", "Ok>Idle no"])
+        self.assertEqual({n["id"]: n.get("shape", "rect") for n in spec["nodes"]},
+                         {"start": "oval", "Idle": "rect", "Busy": "rect", "Ok": "diamond", "end": "oval"})
+        self.assertEqual(spec["nodes"][2]["name"], "working")
+
+    def test_a_composite_state_is_a_group_with_its_own_start(self):
+        spec = self.read('state "In work" as W {', "[*] --> A", "state Deep {", "B", "}", "}", "W --> C", warns=("subgraph",))
+        self.assertEqual([(g["id"], g["name"], g.get("parent")) for g in spec["groups"]], [("W", "In work", None), ("Deep", "Deep", "W")])
+        self.assertEqual({n["id"]: n.get("group") for n in spec["nodes"]}, {"W.start": "W", "A": "W", "B": "Deep", "C": None})
+
+    def test_what_cannot_be_read_is_refused(self):
+        self.assertIn("never closed", self.refused("state A {", "B --> C"))
+        self.assertIn("cannot read", self.refused("A ==> B"))
+
+
+class Charts(unittest.TestCase):
+    def test_a_mindmap_follows_its_indents(self):
+        body, ext, *_ = chart("mindmap\n  root((Launch))\n    Product\n      Beta\n    [Press kit]\n", "mindmap")
+        self.assertEqual((ext, json.loads(body)["title"]), (".json", "Launch"))
+        self.assertEqual([(n["name"], n.get("parent")) for n in json.loads(body)["nodes"]],
+                         [("Launch", None), ("Product", "n1"), ("Beta", "n2"), ("Press kit", "n1")])
+        with self.assertRaises(SpecError):
+            chart("mindmap\n  a\n  b\n", "mindmap")
+
+    def test_a_pie_and_a_journey(self):
+        body, ext, title, _ = chart('pie title Time\n "Code, mostly" : 20\n "Rest" : 8.5\n', "pie")
+        self.assertEqual((body, ext, title), ('cat,val\n"Code, mostly",20\nRest,8.5\n', ".csv", "Time"))
+        body, *_, said = chart("journey\n title Buy\n section Find\n Search: 3: Me\n", "journey")
+        self.assertEqual(json.loads(body)["stages"], [{"name": "Search", "score": 3.0, "note": "Me"}])
+        self.assertEqual(len(said), 1)
+        with self.assertRaises(SpecError):
+            chart("pie\n Code = 3\n", "pie")
 
 
 if __name__ == "__main__":

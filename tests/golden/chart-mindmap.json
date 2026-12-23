@@ -1,0 +1,40 @@
+{
+ "argv": [
+  "chart",
+  "mindmap",
+  "tests/golden/inputs/charts/mindmap.json",
+  "--title",
+  "mindmap"
+ ],
+ "exit": 0,
+ "html_sha256": "7280ae67cbf45635ab02ab10fbefc7870a37852ed8a1b978bec1d8243bf9532d",
+ "receipt": {
+  "a": null,
+  "b": null,
+  "budget": true,
+  "cmd": "chart",
+  "grid": true,
+  "group": null,
+  "hi": null,
+  "highlights": [],
+  "kind": "mindmap",
+  "label": null,
+  "lo": null,
+  "markers": true,
+  "parent": null,
+  "receipt": 2,
+  "size": null,
+  "source": "",
+  "src": "mindmap.json",
+  "subtitle": "",
+  "theme": "editorial",
+  "title": "mindmap",
+  "val": null,
+  "x": null,
+  "y": null
+ },
+ "verdict": {
+  "items": 4,
+  "ok": true
+ }
+}
