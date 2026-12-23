@@ -165,10 +165,6 @@ def record(res, outdir):
     return rec, (norm(res["svg"]) if res["svg"] is not None else None)
 
 
-def golden_paths(name):
-    return os.path.join(GOLDEN, name + ".svg"), os.path.join(GOLDEN, name + ".json")
-
-
 def dump(rec, svg, name, folder):
     svg_p, json_p = os.path.join(folder, name + ".svg"), os.path.join(folder, name + ".json")
     if svg is not None:

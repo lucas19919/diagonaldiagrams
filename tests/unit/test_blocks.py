@@ -66,6 +66,11 @@ class View(unittest.TestCase):
         self.assertEqual(errors, [])
         self.assertTrue(all("layer" not in n for n in to_v1(scene)[1]["nodes"]))
 
+    def test_a_gradient_and_a_border_color_a_block(self):
+        dr = draw(spec([20, 20], style={"rules": {"node": {"fill": "linear-gradient(180deg, #ff0000, #0000ff)", "border": "3px solid #00aa00"}}}))
+        lid = next(e for e in dr.items if e.attrs.get("data_node") or e.attrs.get("data-node"))
+        self.assertEqual((lid.attrs["fill"], lid.attrs["stroke"], lid.attrs["stroke-width"]), ("#800080", "#00aa00", 3))
+
     def test_what_a_node_stands_as(self):
         look = {"computed": {}}
         self.assertEqual([blocks._solid(n, look) for n in ({}, {"shape": "oval"}, {"shape": "diamond"}, {"tag": "DB"}, {"icon": "database"})],

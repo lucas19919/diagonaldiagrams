@@ -152,7 +152,7 @@ def main():
                          "--title", "Atlas more than doubled while Beacon declined",
                          "--subtitle", "Monthly signups per product, January to June 2026",
                          "--xlabel", "Month", "--ylabel", "Signups per month"], ["site"])
-    add("site-bench-tools", ["line", "docs/data/bench_tools.csv", "--x", "steps", "--y", "tokens", "--group", "tool",
+    add("site-bench-tools", ["line", "docs/data/bench_tools_0.8.csv", "--x", "steps", "--y", "tokens", "--group", "tool",
                              "--highlight", "diagonaldiagrams", "--title", "Tokens per flowchart",
                              "--xlabel", "Steps in the flowchart", "--ylabel", "Tokens used (average of 2 runs)"],
         ["site"])

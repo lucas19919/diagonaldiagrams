@@ -584,7 +584,7 @@
   "name": "site-bench-tools",
   "argv": [
    "line",
-   "docs/data/bench_tools.csv",
+   "docs/data/bench_tools_0.8.csv",
    "--x",
    "steps",
    "--y",

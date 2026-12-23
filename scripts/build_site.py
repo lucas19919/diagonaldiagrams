@@ -44,10 +44,6 @@ FILMED = {"three-tier"}  # the gallery shows its film (STORIES), which keeps its
 # The benchmark charts on the page, drawn from docs/data/ by the same engine. Not in the gallery.
 SOURCE = "Claude Sonnet agents, two runs per point. Counts the tokens spent on the task, not the agent's fixed instructions."
 MEASURED = [
-    ("bench-tools", ["line", "docs/data/bench_tools.csv", "--x", "steps", "--y", "tokens", "--group", "tool",
-                     "--highlight", "diagonaldiagrams", "--title", "Tokens per flowchart",
-                     "--subtitle", "diagonaldiagrams stays under 2.1k as the diagram grows; with other tools the agent keeps checking its work",
-                     "--xlabel", "Steps in the flowchart", "--ylabel", "Tokens used (average of 2 runs)", "--source", SOURCE]),
     ("bench-tools-0.8", ["line", "docs/data/bench_tools_0.8.csv", "--x", "steps", "--y", "tokens", "--group", "tool",
                          "--highlight", "diagonaldiagrams", "--title", "diagonaldiagrams costs about the same at any size",
                          "--subtitle", "Tokens a fresh agent spent on one flowchart. Pele costs least; Mermaid CLI climbs with the figure.",
@@ -154,7 +150,8 @@ def main():
     os.makedirs(OUT, exist_ok=True)
     shown = []
     for name, args, caption in FIGURES:
-        render(name, args)
+        if name not in FILMED:
+            render(name, args)
         shown.append({"file": ("showcase/" if name in FILMED else "gallery/") + name + ".svg", "caption": caption, "source": next(a for a in args if a.startswith("examples/")),
                       **({"tall": True} if name in TALL else {})})
     for name, args in MEASURED:

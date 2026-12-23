@@ -8,7 +8,7 @@ from .._draw import fmt_value
 from .._theme import is_dark
 from .._text import _text_w, _wrap_px, esc
 from ._base import (
-    _mix, base, begin, cap, colors, finish, fit, gutter, heat, hit, line, objects, ordered, path, ramp, rect, refuse, table, text,
+    _mix, base, begin, cap, colors, finish, fit, heat, hit, line, objects, ordered, path, ramp, rect, refuse, table, text,
     ticks_for, tree_of, trail, x_axis, y_axis, dot,
 )
 from .kinds import _on, _rows_across

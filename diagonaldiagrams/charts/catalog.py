@@ -229,7 +229,6 @@ def reads(kind):
     return "CSV " + ", ".join(cols) + (f"; or JSON {k['rows']}[]" if "rows" in k else "")
 
 
-_CHART_BLURB = {name: k["draws"] for name, k in KINDS.items()}
 
 
 def _chart_meta():

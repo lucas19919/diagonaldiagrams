@@ -2,13 +2,11 @@
 
 The comparisons the README summarises, with the scripts to rerun them: `speed/` (render time per call), `tokens/` (an agent's tokens per figure) and `quality/` (blind pairwise judging against Pele and Mermaid CLI). The numbers below are as measured, losses included. Method: [`tokens/README.md`](tokens/README.md) and [`quality/README.md`](quality/README.md).
 
-## Measured
-
 diagonaldiagrams 0.8.0 against [Mermaid CLI](https://github.com/mermaid-js/mermaid-cli) and [Pele](https://pele.run), on 2026-10-19. The same four flowcharts, 5, 11, 20 and 40 steps.
 
 ## Speed
 
-Milliseconds for one figure, a new process each time. diagonaldiagrams was remeasured the same day: median of 7 calls, from bytecode ([`speed/cli-2026-10-19.json`](speed/cli-2026-10-19.json)). Pele and Mermaid CLI are that day's earlier run, not rerun.
+Milliseconds for one figure, a new process each time. diagonaldiagrams was remeasured the same day: median of 7 calls, already compiled ([`speed/cli-2026-10-19.json`](speed/cli-2026-10-19.json)). Pele and Mermaid CLI are that day's earlier run, not rerun.
 
 ![Bar chart of one 20-step flowchart, a new process each time: diagonaldiagrams 152 ms, Pele 101 ms, Mermaid CLI 2,340 ms, about 15 times as long.](../docs/gallery/bench-speed.svg)
 
@@ -42,8 +40,6 @@ All eight runs:
 | Mermaid CLI | 47.8k | 79 | 32 | 13 min |
 
 Pele cost the least, because the model already knows Mermaid and reads no skill. diagonaldiagrams stays about the same at every size. Of its tokens, about 1.4k a run is reading the skill. Mermaid CLI grows fastest, and at 40 steps most of its tokens are screenshots of a figure several thousand pixels tall. Every one of the 24 figures passed this audit: 8 from each tool. Two runs is a small sample: single runs differed by up to 3.5 times.
-
-An earlier run, on 0.5.0 (2026-10-04), had different prompts and is not comparable. It is in [`docs/data/bench_tools.csv`](../docs/data/bench_tools.csv).
 
 ## Quality
 

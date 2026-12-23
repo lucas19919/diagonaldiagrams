@@ -13,7 +13,7 @@ from . import paint
 from ._draw import ICONS, _groups_of, _round_poly
 from ._theme import THEME
 from .geom import clip_convex, depth_in_convex, in_convex, length_in_convex
-from .iso import COS, SIN, Iso, _block_h, _pitch, _w, _wrap, box_faces, hull, mix
+from .iso import COS, SIN, Iso, _pitch, _w, _wrap, box_faces, hull, mix
 from .scene.ids import edge_ids
 from .style.styler import Styler
 from .text.markup import plain
@@ -314,8 +314,8 @@ def render(spec, kind, theme=None, sheets=(), embed=False, info=None, auto=False
         gs = sty.group(g["id"])
         name = plain(str(g.get("name") or ""))
         box = (x0, y0, -LIP if not depth[g["id"]] else 0, x1, y1, 0)
-        faces = box_faces(box, g["id"], (gs["fill"], mix(gs["fill"], shade, .10), mix(gs["fill"], shade, .18)), gs["stroke"],
-                          gs["computed"].get("stroke-width") or 1, owner=g["id"],
+        fill, stroke, width = _look(gs, fig["paper"])
+        faces = box_faces(box, g["id"], (gs["fill"], mix(fill, shade, .10), mix(fill, shade, .18)), stroke, width or 1, owner=g["id"],
                           top={"data_group": g["id"], "data_name": name, "data_parent": g["parent"], "data_members": ",".join(g["all"])},
                           a11y={"name": name, "kind": "group"})
         dr.add(*(faces if not depth[g["id"]] else faces[:1]))
@@ -341,7 +341,7 @@ def render(spec, kind, theme=None, sheets=(), embed=False, info=None, auto=False
         name = plain(str(n["name"]))
         cx, cy = iso.flat((box[0] + box[3]) / 2, (box[1] + box[4]) / 2, box[5])
         tint, dark = ((.13, .27), st["stroke"]) if n.get("focal") else ((.08, .16), shade)
-        dr.add(*_faces(n["_solid"], n["_foot"], box, n["id"], (_flat(st["fill"], st["paper"]), st["stroke"], st["stroke-width"]), dark, tint,
+        dr.add(*_faces(n["_solid"], n["_foot"], box, n["id"], _look(st, st["paper"]), dark, tint,
                        {"data_node": n["id"], "data_label": name, "data_cx": round(cx, 1), "data_cy": round(cy, 1),
                         "data_shape": {"octagon": "diamond", "disc": "oval"}.get(n["_solid"], "rect")},
                        {"name": name + (f", {plain(str(n['sub']))}" if n.get("sub") else ""),
@@ -376,8 +376,24 @@ def render(spec, kind, theme=None, sheets=(), embed=False, info=None, auto=False
     return svg, W, H
 
 
+def _look(st, paper):
+    """A solid's fill as one opaque color (its faces are shaded from it), and its lines' color and width:
+    a style's border if it has one, as in the flat view, else its stroke."""
+    c = st["computed"]
+    fill, sides = c.get("fill"), [c.get("border-" + side) for side in ("top", "right", "bottom", "left")]
+    border = sides[0] if sides.count(sides[0]) == 4 else None  # a border of one side has no edge to go on
+    if isinstance(fill, dict):  # a gradient: halfway between its ends
+        fill = mix(fill["stops"][0][1].css, fill["stops"][-1][1].css, .5)
+    else:
+        fill = st["fill"]
+    stroke, width = st["stroke"], c.get("stroke-width")
+    if border:
+        stroke, width = border["color"].css if border["color"] else stroke, border["width"]
+    return _flat(fill, paper), stroke, width
+
+
 def _flat(fill, paper):
-    """A fill as one opaque color: a face is shaded from it, which a gradient or a clear one can't be."""
+    """A fill laid over the paper, as one opaque color."""
     from .style.parse import color
     try:
         c = color(fill)

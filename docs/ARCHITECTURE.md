@@ -15,8 +15,7 @@ CSV                 cascade               labels               can't see
 Each stage takes the last one's output and returns its own. Nothing is drawn twice: the layout
 is correct by construction, and the audit is a safety net, not a repair loop.
 
-1. **Input.** `inputs/v1.py` reads the JSON specs, `mermaid.py` reads Mermaid flowchart,
-   sequenceDiagram and erDiagram, `plots.py` and `charts/` read CSV. Everything becomes a
+1. **Input.** `inputs/v1.py` reads the JSON specs, `mermaid.py` and `mermaid_more.py` read Mermaid, `plots.py` and `charts/` read CSV. Everything becomes a
    **scene** (`scene/`): figure, nodes, edges, groups, constraints, annotations. Ids come from
    content (`scene/ids.py`), so an element keeps its id across edits and renders.
 2. **Styles.** `style/` is a small CSS: tokens and themes (`tokens.py`, `themes/*.json`), values

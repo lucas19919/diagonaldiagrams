@@ -1,8 +1,6 @@
 """The command line's answers: draws, checks and reports, one line of JSON a call."""
 import json, os, sys
 
-from . import __version__  # noqa: F401
-from ._issues import _SPEC_KEYS
 from ._lazy import lazy
 from ._output import emit, out_base, save_receipt, write_out
 from ._theme import THEMES, get_theme, set_colors
@@ -232,7 +230,11 @@ def _diagram(a):
         _refuse(f"a {kind} has no iso view", "--view iso draws a flow, an arch or a Mermaid flowchart; iso draws layers")
     if iso and spec.get("notes"):
         warnings.append({"msg": f"the iso view leaves out {len(spec['notes'])} note(s)", "fix": "say it in the subtitle or caption, or draw it flat"})
-    if not iso and '"height"' in json.dumps([spec.get("style"), sheets, [n.get("style") for n in spec.get("nodes") or []]], default=str):
+    styled = json.dumps([spec.get("style"), sheets, [n.get("style") for n in spec.get("nodes") or []]], default=str)
+    lost = [p for p in ("box-shadow", "glow", "pattern", "border-radius", "border-top", "border-right", "border-bottom", "border-left") if f'"{p}"' in styled]
+    if spec.get("view") == "iso" and lost:
+        warnings.append({"msg": f"a block has no {', '.join(lost)}", "fix": "style its fill, border, height and text, or draw it flat"})
+    if not iso and '"height"' in styled:
         warnings.append({"msg": "height does nothing in a flat view", "fix": 'it says how tall a block stands: add "view": "iso"'})
     old, at, old_layers = _previous(a) if not iso else (None, None, None)
     info = {}  # the layout's layers, for the verdict and the page (diff reads them back)

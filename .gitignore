@@ -52,7 +52,6 @@ node_modules/
 *.log
 
 # Benchmarks & raw profiling traces (example CSVs stay tracked).
-# The quality benchmark (bench/quality/: blind judging against Pele and Mermaid) is tracked whole.
 bench/*
 !bench/README.md
 !bench/quality/
