@@ -8,7 +8,7 @@ from .._draw import fmt_value
 from .._theme import is_dark
 from .._text import _text_w, _wrap_px, esc
 from ._base import (
-    _mix, base, begin, cap, colors, finish, fit, heat, hit, line, objects, ordered, path, ramp, rect, refuse, table, text,
+    FIXED, _mix, base, begin, cap, colors, finish, fit, heat, hit, line, objects, ordered, path, ramp, rect, refuse, room, table, text,
     ticks_for, tree_of, trail, x_axis, y_axis, dot,
 )
 from .kinds import _on, _rows_across
@@ -48,13 +48,13 @@ def _c_columns3d(opt):
     pad = 14
     floor = (-pad, -pad, -6, LX + pad, LY + pad, 0)
     seen = hull([p for b in [floor, *boxes] for p in iso.corners(b)])
-    room = [max(_text_w(n, 11) for n in names) for names in (xs, ys)]
+    beside = [max(_text_w(n, 11) for n in names) for names in (xs, ys)]
     left, right = min(p[0] for p in seen), max(p[0] for p in seen)
     top, low = min(p[1] for p in seen), max(p[1] for p in seen)
-    left = min(left, iso.flat(side / 2, LY + pad, 0)[0] - 14 - room[0])
-    right = max(right, iso.flat(LX + pad, side / 2, 0)[0] + 14 + room[1])
-    W = max(560, math.ceil(right - left + 56))
-    f = begin(opt, low - top + 12, left=28, right=28, W=W)
+    left = min(left, iso.flat(side / 2, LY + pad, 0)[0] - 14 - beside[0])
+    right = max(right, iso.flat(LX + pad, side / 2, 0)[0] + 14 + beside[1])
+    W = room(opt, right - left + 56, 560)
+    f = begin(opt, low - top + 12, left=28, right=28, W=W, least=FIXED)
     iso.ox, iso.oy = (W - right - left) / 2, f.oy - top
     t = f.t
     color = colors(opt, ys)
@@ -102,7 +102,7 @@ def _c_venn(opt):
     three = len(sets) == 3
     r, away = 148, 92
     turns = [-math.pi / 2, math.pi / 6, math.pi * 5 / 6] if three else [math.pi, 0]
-    f = begin(opt, (2 * r + away * 1.5 if three else 2 * r) + 44, left=28, right=28)
+    f = begin(opt, (2 * r + away * 1.5 if three else 2 * r) + 44, left=28, right=28, W=room(opt, 640), least=FIXED)
     cx, cy = f.W / 2, f.oy + 22 + (r + away if three else r)
     color = colors(opt, names)
     at = [(cx + away * math.cos(a), cy + away * math.sin(a)) for a in turns]
@@ -113,22 +113,22 @@ def _c_venn(opt):
             text(f, cx, at[0][1] - r - 9, fit(f, n, 320, 13), 13, "ink", "middle", ' font-weight="600"')
         else:
             right = math.cos(turns[k]) > 0
-            room = f.W - 28 - (at[k][0] + r * .72) if right else at[k][0] - r * .72 - 28
+            wide = f.W - 28 - (at[k][0] + r * .72) if right else at[k][0] - r * .72 - 28
             text(f, at[k][0] + r * (.72 if right else -.72) + (8 if right else -8), at[k][1] + (r * .8 if three else -r * .78),
-                 fit(f, n, room - 10, 13), 13, "ink", "start" if right else "end", ' font-weight="600"')
+                 fit(f, n, wide - 10, 13), 13, "ink", "start" if right else "end", ' font-weight="600"')
     left_out = 0
     for key, items in regions.items():
         if len(key) == len(sets):
-            x, y, room, lines = cx, cy, 112 if not three else 88, 9 if not three else 5
+            x, y, across, lines = cx, cy, 112 if not three else 88, 9 if not three else 5
         elif len(key) == 1:
             far = away + (70 if three else 78)
             a = turns[key[0]]
-            x, y, room, lines = cx + far * math.cos(a), cy + far * math.sin(a), 132 if three else 128, 6 if three else 11
+            x, y, across, lines = cx + far * math.cos(a), cy + far * math.sin(a), 132 if three else 128, 6 if three else 11
         else:
             a = turns[({0, 1, 2} - set(key)).pop()] + math.pi
-            x, y, room, lines = cx + 98 * math.cos(a), cy + 98 * math.sin(a), 74, 4
+            x, y, across, lines = cx + 98 * math.cos(a), cy + 98 * math.sin(a), 74, 4
         shown = items if len(items) <= lines else items[:lines - 1]
-        rows = [fit(f, s, room, 11) for s in shown] + ([f"+{len(items) - len(shown)} more"] if len(items) > lines else [])
+        rows = [fit(f, s, across, 11) for s in shown] + ([f"+{len(items) - len(shown)} more"] if len(items) > lines else [])
         left_out += len(items) - len(shown)
         for i, s in enumerate(rows):
             lit = i < len(shown) and hit(f, shown[i])
@@ -170,8 +170,8 @@ def _c_mindmap(opt):
     rows_of = [sum(leaves(k) for k in kids) for kids in sides]
     ph = max(max(rows_of) * pitch, 80)
     rw = root.w + 22
-    W = max(560, math.ceil(span[0] + span[1] + rw + 56))
-    f = begin(opt, ph, left=28, right=28, W=W)
+    W = room(opt, span[0] + span[1] + rw + 56, 560)
+    f = begin(opt, ph, left=28, right=28, W=W, least=FIXED)
     root.x, root.y = 28 + (W - 56 - span[0] - span[1] - rw) / 2 + span[1] + rw / 2, f.oy + ph / 2
     color = colors(opt, [k.it["id"] for k in root.kids]) if len(root.kids) > 1 else {k.it["id"]: f.t["link"] for k in root.kids}
 
@@ -232,11 +232,11 @@ def _c_mekko(opt):
     color = colors(opt, groups)
     f = begin(opt, 320, left=56, right=28, key=[(color[g], g) for g in groups], under=34)
     x, gap, last = f.ox, 3, -1e9
-    room = f.pw - gap * (len(cats) - 1)
+    shared = f.pw - gap * (len(cats) - 1)
     for v in (0, 25, 50, 75, 100):
         text(f, f.ox - 8, f.oy + f.ph * (1 - v / 100) + 3, f"{v}%", 10, "muted", "end")
     for c in cats:
-        w = room * total[c] / every
+        w = shared * total[c] / every
         y = f.oy + f.ph
         for r in sorted((r for r in rows if r["cat"] == c), key=lambda r: groups.index(r["group"])):
             h = f.ph * r["val"] / total[c]

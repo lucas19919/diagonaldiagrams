@@ -66,23 +66,27 @@ def shape(proj, rings):
     return " ".join("M" + " L".join(f"{x:.1f},{y:.1f}" for x, y in (proj(p[0], p[1]) for p in ring)) + " Z" for ring in rings if len(ring) > 2)
 
 
-def map_open(t, title, subtitle, places, grid=True, width=760, chrome=True, extra=0):
+def map_open(t, title, subtitle, places, grid=True, width=760, chrome=True, extra=0, grow=0):
     """A map around places (lon, lat pairs): heading, water, coastline and graticule. Draw into .parts with
     .proj(lon, lat), then map_close()."""
     lo, hi = [], []
     for k, least in ((0, 0.6), (1, 0.5)):
         a, b = min(p[k] for p in places), max(p[k] for p in places)
-        grow = max((b - a) * 0.08, (least - (b - a)) / 2)
-        lo.append(a - grow)
-        hi.append(b + grow)
+        edge = max((b - a) * 0.08, (least - (b - a)) / 2)
+        lo.append(a - edge)
+        hi.append(b + edge)
     (left, bottom), (right, top) = _merc(*lo), _merc(*hi)
-    head, hh = figure_heading(t, title, subtitle, x=36) if chrome else ([], 12)
+    head, hh = figure_heading(t, title, subtitle, x=36, width=width) if chrome else ([], 12)
     ox, oy, pw = 48, hh, width - 84
     zoom = min(pw / (right - left), 420 / (top - bottom))
+    least = 260
+    if grow:  # the height to fill instead, by showing more around the places
+        least = max(150, max(least, (top - bottom) * zoom) + grow)
+        zoom = min(pw / (right - left), least / (top - bottom))
     # show more of the surroundings rather than a narrow strip, but nothing past the date line or the poles
     more = max(0, pw / zoom - (right - left)) / 2
     left, right = max(left - more, min(left, -math.pi)), min(right + more, max(right, math.pi))
-    more, end = max(0, 260 / zoom - (top - bottom)) / 2, _merc(0, 85)[1]
+    more, end = max(0, least / zoom - (top - bottom)) / 2, _merc(0, 85)[1]
     bottom, top = max(bottom - more, min(bottom, -end)), min(top + more, max(top, end))
     lo, hi = ([math.degrees(x), math.degrees(2 * math.atan(math.exp(y)) - math.pi / 2)] for x, y in ((left, bottom), (right, top)))
     w, h = (right - left) * zoom, (top - bottom) * zoom
@@ -190,14 +194,14 @@ def read_places(path, latcol=None, loncol=None, labelcol=None, valcol=None, warn
 
 
 def render_geo(spec_path, latcol=None, loncol=None, labelcol=None, valcol=None,
-               title="Map", subtitle="", source="", theme=None, width=760, chrome=True,
-               grid=True, markers=True, highlights=None, warn=None):
+               title="Map", subtitle="", source="", theme=None, width=None, chrome=True,
+               grid=True, markers=True, highlights=None, warn=None, grow=0):
     """Points on a built-in coastline, in Web Mercator, their area following --val. GeoJSON polygons are
     drawn over the land. A figure, not a tiled map."""
     warn = [] if warn is None else warn
     points, polys = read_places(spec_path, latcol, loncol, labelcol, valcol, warn)
     m = map_open(theme or THEME, title, subtitle, [(p["lon"], p["lat"]) for p in points] + [c for rings in polys for ring in rings for c in ring],
-                 grid, width, chrome)
+                 grid, width or 760, chrome, grow=grow)
     t = m.t
     for rings in polys:
         m.parts.append(f'<path d="{shape(m.proj, rings)}" fill="{t["accent_tint"]}" fill-rule="evenodd" stroke="{t["ink"]}" stroke-width="1"/>')

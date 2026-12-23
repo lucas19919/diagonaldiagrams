@@ -251,21 +251,10 @@ class Styler:
         (fonts are not subset), so a big one costs file size: the audit's large-font warns."""
         if not (asked or self.cascade.computed(self.views["figure"]).get("font-embed")):
             return None, []
-        import base64
         from ..paint import el
-        faces, refused = [], []
-        for font in self.used_fonts():
-            if not font.embeddable():
-                refused.append(font.family)
-                continue
-            with open(font.path, "rb") as f:
-                data = base64.b64encode(f.read()).decode("ascii")
-            kind = {".otf": "font/otf", ".woff": "font/woff"}.get(font.path[-4:].lower(), "font/ttf")
-            faces.append(f"@font-face {{ font-family: '{font.family}'; font-weight: {font.weight}; "
-                         f"font-style: {'italic' if font.italic else 'normal'}; src: url(data:{kind};base64,{data}); }}")
-        if not faces:
-            return None, refused
-        return el("style", "\n".join(faces), role="figure.fonts"), refused
+        from ..text.fonts import faces
+        css_, refused = faces(self.used_fonts())
+        return (el("style", css_, role="figure.fonts") if css_ else None), refused
 
     def _encoded(self, v, c):
         """Computed values with any {field, scale} read against this element's data,

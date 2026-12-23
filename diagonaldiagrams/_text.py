@@ -86,6 +86,15 @@ _NARROW = set("iljI.,:;'|!()[]{}`ftr ")
 _WIDE = set("mwMW@%")
 
 
+FACES = []  # (regular, bold) font files that measure text instead of the estimate, while --font draws a chart
+
+
+def measure_with(*faces):
+    """Measure with these font files from now on; with none, by the estimate again."""
+    FACES[:] = faces
+    _WIDTHS.clear()
+
+
 _WIDTHS = {}  # (text, size, bold) -> width: the repair loops measure the same labels hundreds of times
 
 
@@ -101,6 +110,8 @@ def _text_w(s, fs, bold=False):
 
 
 def _measure(s, fs, bold):
+    if FACES:
+        return FACES[bool(bold)].width(s, fs)
     w = 0.0
     for ch in s:
         if ch in _NARROW:

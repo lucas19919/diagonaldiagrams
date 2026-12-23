@@ -772,6 +772,8 @@ def _math_axes(f, X, Y, box):
             taken.append((x - w / 2, Y(ay) + 5, x + w / 2, Y(ay) + 16))
     for v, s in zip(yt, tick_labels(yt)):
         w, drop = _text_w(s, 10), 14 if corner and v == 0 else 3
+        if ax > xmin and not f.oy + 6 < Y(v) < f.oy + f.ph - 6:  # the frame would run through it
+            continue
         text(f, X(ax) - 6, Y(v) + drop, s, 10, "muted", "end")
         taken.append((X(ax) - 6 - w, Y(v) + drop - 9, X(ax) - 6, Y(v) + drop + 2))
     text(f, f.ox + f.pw - 8, Y(ay) - 6, "x", 11, "muted", "end")

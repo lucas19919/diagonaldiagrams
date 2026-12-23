@@ -22,17 +22,17 @@ def render_pincallout(t, px, py, text, above=True, top=None, rx=3):
     return "\n".join(s)
 
 
-def figure_heading(t, title, subtitle, x=28):
-    """Title and subtitle drawn on the figure. Returns (svg bits, block height)."""
+def figure_heading(t, title, subtitle, x=28, width=760):
+    """Title and subtitle drawn on the figure, wrapped to its width. Returns (svg bits, block height)."""
     bits, y = [], 8
-    if title:
-        y += 18
+    for i, s in enumerate(_wrap_px(title, width - 2 * x, 18, True) if title else ()):
+        y += 22 if i else 18
         bits.append(
-            f'<text x="{x}" y="{y}" font-size="18" font-weight="600" font-family="{FONT}" fill="{t["ink"]}">{esc(title)}</text>')
-    if subtitle:
-        y += 18
+            f'<text x="{x}" y="{y}" font-size="18" font-weight="600" font-family="{FONT}" fill="{t["ink"]}">{esc(s)}</text>')
+    for i, s in enumerate(_wrap_px(subtitle, width - 2 * x, 13) if subtitle else ()):
+        y += 17 if i else 18
         bits.append(
-            f'<text x="{x}" y="{y}" font-size="13" font-family="{FONT}" fill="{t["muted"]}">{esc(subtitle)}</text>')
+            f'<text x="{x}" y="{y}" font-size="13" font-family="{FONT}" fill="{t["muted"]}">{esc(s)}</text>')
     return bits, ((y + 16) if bits else 8)
 
 

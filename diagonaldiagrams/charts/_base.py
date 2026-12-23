@@ -3,6 +3,7 @@
 begin() opens a figure and returns it as one namespace: parts (the SVG so far), t (theme), opt, and the
 plot's box ox, oy, pw, ph. The other helpers draw into it, and finish() closes it."""
 import json
+import math
 from types import SimpleNamespace
 from ..errors import SpecError
 from .._data import column, date_ticks, no_repeats, read_columns, read_csv, say_date, where
@@ -90,13 +91,27 @@ def ordered(vals):
 
 # --- the frame ---
 
-def begin(opt, ph, left=78, right=44, W=760, cats=None, xaxis=False, key=(), xname="", yname="", extra=0, under=0):
-    """Open a figure whose plot is ph high. cats are category names under it, xaxis leaves room for tick
+FIXED = -1  # begin's least, for content that is drawn at one size
+
+
+def room(opt, need, usual=760):
+    """A figure's width: the one asked for, or the usual one, but never less than its content needs."""
+    return max(opt["width"] or usual, math.ceil(need))
+
+
+def begin(opt, ph, left=78, right=44, W=None, cats=None, xaxis=False, key=(), xname="", yname="", extra=0, under=0, least=None):
+    """Open a figure whose plot is ph high. opt["grow"] makes it that much higher or lower, down to least
+    (half, unless said); FIXED content keeps its size and gets the room around it instead. cats are category names under it, xaxis leaves room for tick
     labels, key is (color, name) pairs, xname and yname title the axes, under is more room below the plot
     and extra below the key."""
-    t = opt["t"]
-    head, hh = figure_heading(t, opt["title"], opt["sub"])
-    f = SimpleNamespace(opt=opt, t=t, W=W, ox=left, oy=hh + (26 if yname else 10), pw=W - left - right, ph=ph,
+    t, grow, pad = opt["t"], opt["grow"], 0
+    W = W or room(opt, 360)
+    if least == FIXED:
+        pad = max(0, grow)
+    elif grow:
+        ph = max(least or max(ph / 2, 120), ph + grow)
+    head, hh = figure_heading(t, opt["title"], opt["sub"], width=W)
+    f = SimpleNamespace(opt=opt, t=t, W=W, ox=left, oy=hh + (26 if yname else 10) + pad // 2, pw=W - left - right, ph=ph,
                         parts=[], cut=[], xs=[])
     y = f.oy + ph + under
     if cats:
@@ -111,7 +126,7 @@ def begin(opt, ph, left=78, right=44, W=760, cats=None, xaxis=False, key=(), xna
     if key:
         y = _key(f, key, y + 18)
     f.below = y
-    f.H = int(y + extra + 38)
+    f.H = int(y + extra + 38 + pad - pad // 2)
     f.parts[:0] = [
         f'<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 {W} {f.H}" width="{W}"><title>{esc(opt["title"])}</title>',
         f'<desc>{esc(opt["sub"] or opt["title"])}</desc>', f'<rect width="{W}" height="{f.H}" fill="{t["paper"]}"/>', *head]

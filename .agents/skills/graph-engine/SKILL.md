@@ -44,7 +44,7 @@ Say where a diagram will be read: `--fit column` for a README, docs page or chat
 print, or `--fit slide` (the default).
 
 `--view iso` draws a flow, an arch or a Mermaid flowchart as 3D blocks. `--theme` (ink, print, blueprint, sand, violet),
-`--accent COLOR` and `--palette COLORS` recolor any figure.
+`--accent COLOR` and `--palette COLORS` recolor any figure. `--fit slide|page|column` sizes it; a chart also takes `--fit 900x500` and `--text-scale 1.3`.
 
 Titles state the finding. Color at most two things coral. Split a figure that a warning calls hard to read.
 

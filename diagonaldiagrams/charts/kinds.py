@@ -7,8 +7,8 @@ from .._draw import _tail, arrow_label, assign_ports, fmt_value, markers, port_o
 from .._text import _text_w, _wrap_px, esc
 from ..geo import check_places, map_close, map_open, shape
 from ._base import (
-    base, begin, cap, colors, dot, finish, fit, gutter, heat, hit, line, objects, ordered, path, quartiles, ramp, rect,
-    refuse, scale, spread, table, text, ticks_for, trail, tree_of, x_axis, y_axis,
+    FIXED, base, begin, cap, colors, dot, finish, fit, gutter, heat, hit, line, objects, ordered, path, quartiles, ramp, rect,
+    refuse, room, scale, spread, table, text, ticks_for, trail, tree_of, x_axis, y_axis,
 )
 
 
@@ -60,7 +60,7 @@ def _c_slope(opt):
     color = colors(opt, [r["cat"] for r in rows])
     ends = [[f"{r['cat']}  {fmt_value(r['a'])}" for r in rows], [fmt_value(r["b"]) for r in rows]]
     left = gutter(ends[0])
-    f = begin(opt, max(260, 20 * len(rows)), left=left, right=left, yname=" ", extra=14)
+    f = begin(opt, max(260, 20 * len(rows)), left=left, right=left, yname=" ", extra=14, least=max(140, 20 * len(rows)))
     ticks = ticks_for([v for r in rows for v in (r["a"], r["b"])])
     y = scale(ticks[0], ticks[-1], f.oy + f.ph, f.oy)
     xs = (f.ox, f.ox + f.pw)
@@ -251,15 +251,17 @@ def _c_funnel(opt):
     if first == 0:
         raise SpecError("the first stage is 0, so nothing can be a share of it", "start with the largest stage")
     left = gutter([r["cat"] for r in rows], 12)
-    f = begin(opt, len(rows) * 44, left=left, right=130)
+    f = begin(opt, len(rows) * 44, left=left, right=130, least=len(rows) * 28)
+    step = f.ph / len(rows)
+    bh = step * 34 / 44
     most = max(r["val"] for r in rows)
     for i, r in enumerate(rows):
-        y, w = f.oy + i * 44, f.pw * r["val"] / most
+        y, w = f.oy + i * step, f.pw * r["val"] / most
         x = f.ox + (f.pw - w) / 2
-        rect(f, x, y, w, 34, "accent" if hit(f, r["cat"]) else "link")
-        text(f, f.ox - 12, y + 21, fit(f, r["cat"], left - 20, 12), 12, "ink", "end")
+        rect(f, x, y, w, bh, "accent" if hit(f, r["cat"]) else "link")
+        text(f, f.ox - 12, y + bh / 2 + 4, fit(f, r["cat"], left - 20, 12), 12, "ink", "end")
         if opt["markers"]:
-            text(f, f.ox + f.pw + 12, y + 21, f"{fmt_value(r['val'])} · {fmt_value(round(r['val'] / first * 100, 1))}%", 12)
+            text(f, f.ox + f.pw + 12, y + bh / 2 + 4, f"{fmt_value(r['val'])} · {fmt_value(round(r['val'] / first * 100, 1))}%", 12)
     return finish(f, len(rows), "share of the first stage")
 
 
@@ -303,7 +305,7 @@ def _rows_across(opt, rows, vals, right=36, key=(), zero=False):
     """A figure with one line per row, its name on the left and a value axis below. Returns f, x and the rows' ys."""
     names = [r["cat"] for r in rows]
     left = gutter(names)
-    f = begin(opt, max(120, len(rows) * 30), left=left, right=right, xaxis=True, key=key)
+    f = begin(opt, max(120, len(rows) * 30), left=left, right=right, xaxis=True, key=key, least=len(rows) * 22)
     x = x_axis(f, vals, zero=zero)
     ys = [f.oy + (i + 0.5) * f.ph / len(rows) for i in range(len(rows))]
     for y, n in zip(ys, names):
@@ -352,10 +354,10 @@ def _c_gantt(opt):
     cap(opt, len(rows), "tasks")
     names = [r["name"] for r in rows]
     left = gutter(names)
-    f = begin(opt, len(rows) * 30, left=left, right=40, xaxis=True)
+    f = begin(opt, len(rows) * 30, left=left, right=40, xaxis=True, least=len(rows) * 22)
     x = x_axis(f, [v for r in rows for v in (r["start"], r["end"])], "start" in opt["dated"])
     for i, r in enumerate(rows):
-        y, col = f.oy + (i + 0.5) * 30, "accent" if hit(f, r["name"]) else "link"
+        y, col = f.oy + (i + 0.5) * f.ph / len(rows), "accent" if hit(f, r["name"]) else "link"
         if r["start"] == r["end"]:
             path(f, f"M {x(r['start']):.1f} {y - 8:.1f} l 8 8 l -8 8 l -8 -8 Z", fill=col)
         else:
@@ -462,17 +464,18 @@ def _c_pie(opt):
     if total == 0:
         raise SpecError("every slice is 0", "a pie needs at least one value above 0")
     color = colors(opt, [r["cat"] for r in rows])
-    f = begin(opt, max(260, len(rows) * 24 + 20), left=40, right=40)
-    cy, r0 = f.oy + f.ph / 2, 120
+    names = min(200, max(_text_w(r["cat"], 12) for r in rows) + 2)
+    f = begin(opt, max(260, len(rows) * 24 + 20), left=40, right=40, W=room(opt, 470 + names), least=max(180, len(rows) * 24))
+    cy, r0 = f.oy + f.ph / 2, min(f.ph / 2 - 10, (f.W - 310 - names) / 2) if opt["width"] else 120
     cx, a = f.ox + r0 + 40, -math.pi / 2
     for i, r in enumerate(rows):
         share, col = r["val"] / total, color[r["cat"]]
         b = a + share * math.tau
         if share > 0.9999:
-            f.parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r0}" fill="{col}"/>')
+            f.parts.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r0:g}" fill="{col}"/>')
         elif share:
             (x0, y0), (x1, y1) = ((cx + r0 * math.cos(v), cy + r0 * math.sin(v)) for v in (a, b))
-            path(f, f"M {cx:.1f} {cy:.1f} L {x0:.1f} {y0:.1f} A {r0} {r0} 0 {int(share > 0.5)} 1 {x1:.1f} {y1:.1f} Z", "paper", 1.2, col)
+            path(f, f"M {cx:.1f} {cy:.1f} L {x0:.1f} {y0:.1f} A {r0:g} {r0:g} 0 {int(share > 0.5)} 1 {x1:.1f} {y1:.1f} Z", "paper", 1.2, col)
         a = b
         y = cy + (i - (len(rows) - 1) / 2) * 24
         x = cx + r0 + 60
@@ -555,7 +558,8 @@ def _grid(opt, rows, ph=36, key=()):
     xs, ys = ordered(r["x"] for r in rows), ordered(r["y"] for r in rows)
     cap(opt, len(xs) * len(ys), "cells")
     left = gutter(ys)
-    f = begin(opt, len(ys) * ph, left=left, right=28, cats=xs, key=key, extra=30 if not key else 0)
+    f = begin(opt, len(ys) * ph, left=left, right=28, cats=xs, key=key, extra=30 if not key else 0, least=len(ys) * 22)
+    ph = f.ph / len(ys)
     w = f.pw / len(xs)
     for i, y in enumerate(ys):
         text(f, f.ox - 10, f.oy + (i + 0.5) * ph + 4, fit(f, y, left - 18, 11), 11, "ink", "end")
@@ -610,7 +614,7 @@ def _c_calendar(opt):
     last = max(r["date"] for r in rows)
     weeks = (last - first) // 7 + 1
     cap(opt, weeks, "weeks")
-    f = begin(opt, 7 * 17, left=56, right=28, W=max(760, 90 + weeks * 17), extra=36, yname=" ")
+    f = begin(opt, 7 * 17, left=56, right=28, W=room(opt, 90 + weeks * 17), extra=36, yname=" ", least=FIXED)
     lo, hi = min(r["val"] for r in rows), max(r["val"] for r in rows)
     color, val = heat(f.t, lo, hi), {r["date"]: r["val"] for r in rows}
     for i in (0, 2, 4):
@@ -642,10 +646,11 @@ def _c_radar(opt):
         opt["warn"].append({"msg": f"no value for {', '.join(gaps[:4])}{' ...' if len(gaps) > 4 else ''}: the outline is open there",
                             "fix": "add the rows"})
     color = colors(opt, names)
-    f = begin(opt, 380, left=40, right=40, key=[(color[n], n) for n in names] if len(names) > 1 else ())
+    f = begin(opt, 380, left=40, right=40, W=room(opt, 480), key=[(color[n], n) for n in names] if len(names) > 1 else ())
     ticks = ticks_for(list(val.values()), zero=True)
     cx, cy = f.W / 2, f.oy + f.ph / 2 + 4
-    r = scale(ticks[0], ticks[-1], 0, 150)
+    far = min((f.ph - 80) / 2, f.W / 2 - 90)
+    r = scale(ticks[0], ticks[-1], 0, far)
 
     def at(i, v):
         a = -math.pi / 2 + i * math.tau / len(axes)
@@ -653,8 +658,8 @@ def _c_radar(opt):
     for i, a in enumerate(axes):
         x, y = at(i, ticks[-1])
         line(f, cx, cy, x, y, "rule")
-        dx, dy = (x - cx) / 150, (y - cy) / 150
-        text(f, x + dx * 14, y + dy * 14 + 4, fit(f, a, f.W / 2 - 180 if abs(dx) > 0.3 else 240, 11), 11, "ink",
+        dx, dy = (x - cx) / far, (y - cy) / far
+        text(f, x + dx * 14, y + dy * 14 + 4, fit(f, a, f.W / 2 - far - 30 if abs(dx) > 0.3 else 240, 11), 11, "ink",
              "middle" if abs(dx) < 0.3 else "start" if dx > 0 else "end")
     for v, lab in zip(ticks, tick_labels(ticks)):
         path(f, trail([at(i, v) for i in range(len(axes))]) + " Z", "rule", 1)
@@ -704,7 +709,7 @@ def _c_sankey(opt):
     into = {n: sum(r["val"] for r in rows if r["dst"] == n) for n in names}
     weight = {n: max(out[n], into[n]) for n in names}
     lw = [gutter(cols[c], 12, 200) + 10 for c in (0, -1)]
-    f = begin(opt, max(300, 30 * max(map(len, cols))), left=lw[0], right=lw[1], W=max(780, 160 + len(cols) * 210))
+    f = begin(opt, max(300, 30 * max(map(len, cols))), left=lw[0], right=lw[1], W=room(opt, max(sum(lw) + len(cols) * 90, 0 if opt["width"] else 160 + len(cols) * 210), 780), least=max(140, 24 * max(map(len, cols))))
     gap, nw = 14, 12
     k = min((f.ph - gap * (len(c) - 1)) / sum(weight[n] for n in c) for c in cols)
     top, at = {}, {}
@@ -772,8 +777,8 @@ def _c_tree(opt):
         place(n, 0)
     bw, bh, gap = 130, 44, 92 if any(r["edge"] for r in rows) else 78
     pitch = bw + 20
-    W = max(760, slots[0] * pitch + 36)
-    f = begin(opt, max(n.depth for n in nodes) * gap + bh, left=28, right=28, W=W)
+    W = room(opt, slots[0] * pitch + 36)
+    f = begin(opt, max(n.depth for n in nodes) * gap + bh, left=28, right=28, W=W, least=FIXED)
     x0 = (W - (slots[0] - 1) * pitch) / 2
     for n in nodes:
         n.x, n.y = x0 + n.slot * pitch, f.oy + n.depth * gap + bh / 2
@@ -842,8 +847,9 @@ def _c_swim(opt):
     bw, bh, lane_h, pitch = 160, 46, 104, 216  # the ports in _draw.py are 160 apart
     names = [str(lane.get("name") or lane.get("id")) for lane in spec["lanes"]]
     left = gutter(names, 12, 160)
-    W = max(760, int(left + 40 + (max(col.values()) + 1) * pitch))
-    f = begin(opt, len(lanes) * lane_h, left=left, right=28, W=W)
+    W = room(opt, int(left + 40 + (max(col.values()) + 1) * pitch))
+    f = begin(opt, len(lanes) * lane_h, left=left, right=28, W=W, least=len(lanes) * lane_h)
+    lane_h = f.ph / len(lanes)
     f.parts.append(markers(f.t))
     rect(f, f.ox, f.oy, f.pw, f.ph, "card", "rule")
     for i, name in enumerate(names):
@@ -902,8 +908,9 @@ def _c_fishbone(opt):
     cap(opt, most, "causes on a rib")
     pairs, arm = (len(ribs) + 1) // 2, max(90, 30 + most * 24)
     pitch = 210
-    W = max(760, 60 + pairs * pitch + 170)
-    f = begin(opt, 2 * arm + 50, left=36, right=28, W=W)
+    W = room(opt, 60 + pairs * pitch + 170)
+    f = begin(opt, 2 * arm + 50, left=36, right=28, W=W, least=2 * arm + 50)
+    arm = (f.ph - 50) / 2
     y, end = f.oy + arm + 25, W - 188
     line(f, 40, y, end, y, "ink", 1.6)
     _box(f, end + 80, y, 160, 48, "problem", str(spec["problem"]), lit=True)
@@ -926,7 +933,7 @@ def _c_flywheel(opt):
     cap(opt, len(nodes), "steps")
     if len(nodes) < 2:
         raise SpecError("flywheel needs 2 steps or more", "add a node")
-    f = begin(opt, 430, left=28, right=28)
+    f = begin(opt, 430, left=28, right=28, W=room(opt, 480), least=FIXED)
     f.parts.append(markers(f.t))
     cx, cy, rad, r0 = f.W / 2, f.oy + 215, 165, 42
 
@@ -955,7 +962,7 @@ def _c_kanban(opt):
     cols = objects(opt["spec"], "columns", "kanban")
     cap(opt, len(cols), "columns")
     tall = max(len(c.get("cards") or []) for c in cols)
-    f = begin(opt, 28 + max(1, tall) * 56, left=24, right=24)
+    f = begin(opt, 28 + max(1, tall) * 56, left=24, right=24, W=room(opt, 48 + len(cols) * 110), least=28 + max(1, tall) * 56)
     w, n = f.pw / len(cols), 0
     for i, c in enumerate(cols):
         x, cards = f.ox + i * w, c.get("cards") or []
@@ -971,7 +978,7 @@ def _c_kanban(opt):
 def _c_timeline(opt):
     rows = sorted(table(opt), key=lambda r: r["at"])
     cap(opt, len(rows), "events")
-    W, left, right = 760, 60, 60
+    W, left, right = room(opt, 420), 60, 60
     lo, hi = rows[0]["at"], rows[-1]["at"]
     x = scale(lo, hi, left, W - right) if hi > lo else lambda v: W / 2
     said = [(r["name"], str(r["_row"][opt["cols"]["at"]]).strip()) for r in rows]
@@ -987,7 +994,7 @@ def _c_timeline(opt):
         put.append((level % 2, level // 2, box, px))
         tags.append((px, cx, w, level % 2, level // 2))
     ups, downs = (max([row + 1 for side, row, *_ in put if side == s] or [0]) for s in (0, 1))
-    f = begin(opt, ups * 42 + downs * 42 + 40, left=left, right=right, W=W)
+    f = begin(opt, ups * 42 + downs * 42 + 40, left=left, right=right, W=W, least=FIXED)
     y = f.oy + ups * 42 + 20
     line(f, left, y, W - right, y, "ink", 1.4)
     for r, (name, when), (px, cx, w, below, row) in zip(rows, said, tags):
@@ -1005,7 +1012,7 @@ def _c_journey(opt):
     rows = table(opt)
     refuse(rows, lambda r: not 0 <= r["score"] <= 5, "a score outside 0 to 5", "scale the scores to 0 to 5")
     cap(opt, len(rows), "stages")
-    slot = 640 / len(rows)
+    slot = (room(opt, 360) - 120) / len(rows)
     notes = [_wrap_px(r["note"] or "", slot - 10, 10, max_lines=4) for r in rows]
     f = begin(opt, 220, left=64, right=40, cats=[r["name"] for r in rows], yname="score", extra=13 * max(map(len, notes)))
     y = y_axis(f, [0, 1, 2, 3, 4, 5])
@@ -1050,7 +1057,7 @@ def _c_choropleth(opt):
     places = [p for _, _, rings in areas for ring in rings for p in ring]
     if any(abs(p[0]) > 180.001 or abs(p[1]) > 90.001 for p in places):
         raise SpecError("coordinates off the globe", "GeoJSON holds [longitude, latitude] in degrees; convert from the projected grid first")
-    m = map_open(opt["t"], opt["title"], opt["sub"], places, opt["grid"], extra=30)
+    m = map_open(opt["t"], opt["title"], opt["sub"], places, opt["grid"], room(opt, 360), extra=30, grow=opt["grow"])
     m.opt = opt
     color = heat(m.t, min(vals), max(vals))
     for name, val, rings in areas:
@@ -1073,7 +1080,7 @@ def _c_od(opt):
     check_places(rows, "lat2", "lon2")
     refuse(rows, lambda r: r["val"] is not None and r["val"] < 0, "a val below 0", "width follows val: use 0 or more")
     cap(opt, len(rows), "arcs")
-    m = map_open(opt["t"], opt["title"], opt["sub"], [p for r in rows for p in ((r["lon"], r["lat"]), (r["lon2"], r["lat2"]))], opt["grid"])
+    m = map_open(opt["t"], opt["title"], opt["sub"], [p for r in rows for p in ((r["lon"], r["lat"]), (r["lon2"], r["lat2"]))], opt["grid"], room(opt, 360), grow=opt["grow"])
     m.parts.append(markers(m.t))
     most = max(r["val"] or 0 for r in rows)
     for r in rows:

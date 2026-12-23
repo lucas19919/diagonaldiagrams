@@ -24,8 +24,8 @@ def tools():
     figure = {"spec": {"type": "object", "description": "The figure as JSON, as describe shows. Pass one of spec, data, path"},
               "data": text("Mermaid, CSV or GeoJSON text"), "path": text("A file with the spec or data"),
               "options": {"type": "object", "description": 'Flags without dashes: {"x": "month", "y": "users", "title": "...", "highlight": ["EU"]}. '
-                                                           'Any figure takes "theme" and "accent" (a color). '
-                                                           'Diagrams take "fit" (slide, page, column), "view" (iso: 3D blocks) and "style" (describe style)'}}
+                                                           'Any figure takes "theme", "accent", "font" and "fit" (slide, page, column). '
+                                                           'Diagrams take "view" (iso: 3D blocks) and "style", charts "text-scale": 1.3'}}
     drawing = "Path of a .svg or .html"
     return [
         tool("describe", "Describe a figure kind", "Shows how to write a kind's spec: its fields, rules and an example. Without a type, lists "

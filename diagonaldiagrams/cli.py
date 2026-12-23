@@ -6,7 +6,7 @@ from ._output import emit, out_base, save_receipt, write_out
 from ._theme import THEMES, get_theme, set_colors
 from .args import DIAGRAMS, near, read
 from .errors import SpecError, UsageError
-from .figures import DATA, draw_data, draw_diagram, with_flags
+from .figures import DATA, draw_data, draw_diagram, typeface, with_flags
 
 _audit_file = lazy("diagonaldiagrams.audit", "_audit_file")
 _audit_drawn = lazy("diagonaldiagrams.audit", "_audit_drawn")
@@ -29,6 +29,17 @@ def _refuse(msg, fix):
     raise Refused([{"msg": msg, "fix": fix}])
 
 
+def _font(a):
+    """--font as (the family, its file or None): a font file gives its own family name."""
+    if not a.font or not os.path.isfile(a.font):
+        return a.font, None
+    from .text.fonts import FontError, describe
+    try:
+        return describe(a.font)["family"], os.path.abspath(a.font)
+    except (OSError, FontError, ValueError) as e:
+        _refuse(f"--font {a.font} can't be read as a font: {e}", "pass a .ttf, .otf, .ttc or .woff file, or a family name")
+
+
 def _sheets(a, cfg):
     """The project config's sheets, then --style files and --font, then the config's locked policy: the
     stylesheets after the spec's own. A file that can't be read, or a rule with a mistake in it, stops here."""
@@ -38,15 +49,9 @@ def _sheets(a, cfg):
     if cfg.font_files:
         sheets.append({"name": "the config's fonts", "fonts": dict(cfg.font_files)})
     sheets += [read_sheet(path, "--style") for path in a.style]
-    if a.font and os.path.isfile(a.font):  # a font file: its own family name, measured from the file
-        from .text.fonts import FontError, describe
-        try:
-            family = describe(a.font)["family"]
-        except (OSError, FontError, ValueError) as e:
-            _refuse(f"--font {a.font} can't be read as a font: {e}", "pass a .ttf, .otf, .ttc or .woff file, or a family name")
-        sheets.append({"name": "--font", "tokens": {"font": f"'{family}', sans-serif"}, "fonts": {family: os.path.abspath(a.font)}})
-    elif a.font:
-        sheets.append({"name": "--font", "tokens": {"font": a.font}})
+    family, file = _font(a)
+    if family:
+        sheets.append({"name": "--font", "tokens": {"font": f"'{family}', sans-serif" if file else family}, **({"fonts": {family: file}} if file else {})})
     sheets += [dict(p, policy=True) for p in cfg.policies]
     if sheets:
         Cascade(["editorial", *sheets])
@@ -269,8 +274,8 @@ def _mermaid_chart(a, text, word):
     with open(path, "w", encoding="utf-8", newline="") as f:
         f.write(body)
     b = read(["chart", "-o", a.o, "--title", title, "--no-budget", "--", CHARTS[word], path])  # the author chose its size
-    vars(b).update({k: getattr(a, k) for k in ("theme", "theme_file", "accent", "palette", "no_audit", "outline")})
-    unread = [f"--{k.replace('_', '-')}" for k in ("fit", "view", "caption", "figure", "corners", "style", "font", "embed_fonts") if getattr(a, k)]
+    vars(b).update({k: getattr(a, k) for k in ("theme", "theme_file", "accent", "palette", "fit", "font", "embed_fonts", "no_audit", "outline")})
+    unread = [f"--{k.replace('_', '-')}" for k in ("view", "caption", "figure", "corners", "style") if getattr(a, k)]
     if unread:
         warnings.append({"msg": f"{', '.join(unread)} changes nothing in a {word}", "fix": "leave it out"})
     b.said = warnings
@@ -311,7 +316,10 @@ def _data(a):
     else:
         found = _validate_target(src, a.cmd, a.x, a.y, a.group, getattr(a, "facet", None))
     warnings = getattr(a, "said", []) + _checked(*found)
-    _, theme = _settings(a, src)
+    cfg, theme = _settings(a, src)
+    font, file = _font(a)
+    if font and cfg.fonts is not None and font.split(",")[0].strip(" '\"").lower() not in cfg.fonts:
+        _refuse(f"--font {font} is not a font the project allows", f"use one of: {', '.join(sorted(cfg.fonts))}")
     r = {"cmd": a.cmd, **{f: getattr(a, f) for f in fields}, "theme": theme.get("_name"), "grid": a.grid, "markers": a.markers,
          "highlights": a.highlight}
     if a.cmd == "chart":
@@ -320,10 +328,13 @@ def _data(a):
         r["refs"] = refs
     if notes:
         r["notes"] = notes
-    svg, n = draw_data(r, theme)
+    r.update({k: v for k, v in (("fit", a.fit), ("text_scale", a.text_scale), ("font", font), ("font_file", file or font and cfg.font_files.get(font)),
+                                ("embed_fonts", a.embed_fonts)) if v})
+    svg, n = draw_data(r, theme, warnings)
     path = write_out(svg, a.title or os.path.basename(src), a.o, theme)
     save_receipt(a.o, _receipt(a, theme, r))
-    return _report(a, path, warnings + _unmatched(a, src), {unit: n})
+    with typeface(r):
+        return _report(a, path, warnings + _unmatched(a, src), {unit: n})
 
 
 def _unmatched(a, src):

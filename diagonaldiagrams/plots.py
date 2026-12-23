@@ -97,8 +97,8 @@ def check_table(kind, path, x, y, group, facet, warnings):
 
 def render_scatter(spec_path, xcol, ycol, title, subtitle, xlabel, xunit, ylabel, yunit,
                     groupcol=None, yerrcol=None, facetcol=None, source="", corners="editorial",
-                    chrome=True, width=760, facet_dir="row", theme=None, notes=None,
-                    grid=True, markers=True, highlights=None):
+                    chrome=True, width=None, facet_dir="row", theme=None, notes=None,
+                    grid=True, markers=True, highlights=None, grow=0):
     """Scatter: title and subtitle on the figure, nice ticks, groups, error bars, facets.
     chrome=False skips the heading. grid draws the tick rules. markers draws the dots.
     highlights (category, x, or group) are drawn larger in accent.
@@ -190,10 +190,10 @@ def render_scatter(spec_path, xcol, ycol, title, subtitle, xlabel, xunit, ylabel
                 p.append(f'<text x="{px-8}" y="{sy(v)+3:.1f}" font-size="10" font-family="{MONO}" fill="{t["soft"]}" text-anchor="end">{esc(s)}</text>')
         return "\n".join(p), len(dset)
 
-    W = width
+    W = width or 760
     faceted = bool(facetcol and len(facets) > 1)
     if chrome:
-        head_bits, head_h = figure_heading(t, title, subtitle, x=36)
+        head_bits, head_h = figure_heading(t, title, subtitle, x=36, width=W)
         if faceted:
             head_h += 18
     else:
@@ -203,8 +203,15 @@ def render_scatter(spec_path, xcol, ycol, title, subtitle, xlabel, xunit, ylabel
         fig_h = panel_h * len(facets) + gap * (len(facets) - 1)
         fig_w = W - 72
     else:
-        fig_w, fig_h = W - 72, 360
-    foot_h = 96 if groups else 70
+        fig_w, fig_h = W - 72, max(200, 360 + grow)
+    keys, kx, ky = [], 72, 0  # the legend's places, in rows
+    for g in groups:
+        wide = 16 + max(len(g) * 7, _text_w(g, 11))
+        if kx > 72 and kx + wide > W - 20:
+            kx, ky = 72, ky + 18
+        keys.append((g, kx, ky))
+        kx += wide + 24
+    foot_h = 96 + ky if groups else 70
     H = head_h + fig_h + foot_h + 30
     s = [f'<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 {W} {H}" width="{W}"><title>{esc(title)}</title>',
          f'<desc>{esc((subtitle + " " if subtitle else "") + (xlabel or "") + " vs " + (ylabel or ""))}</desc>',
@@ -239,11 +246,10 @@ def render_scatter(spec_path, xcol, ycol, title, subtitle, xlabel, xunit, ylabel
     s.append(f'<text x="20" y="{oy + fig_h/2}" font-size="12" font-weight="600" font-family="{SANS}" fill="{t["ink"]}" text-anchor="middle" transform="rotate(-90 20,{oy + fig_h/2})" data-role="yaxis">{esc(ylab)}</text>')
     # legend row below axis title
     if groups:
-        lx, ly = ox, foot_top + 66
-        for g in groups:
+        for g, lx, ly in keys:
+            ly += foot_top + 66
             s.append(f'<circle cx="{lx+6}" cy="{ly-4}" r="5" fill="{palette[g]}" stroke="{t["card"]}"/>')
             s.append(f'<text x="{lx+16}" y="{ly}" font-size="11" font-family="{SANS}" fill="{t["ink"]}" data-role="series">{esc(g)}</text>')
-            lx += 16 + len(g) * 7 + 24
     # stats + source inside figure (no duplicated n)
     n = len(rows)
     note = f"n = {n}" + (" · 5,000 shown, a random sample" if n > 5000 else "")
@@ -331,8 +337,8 @@ def _bar_el(shape, fill, hit, tip):
 
 def render_bar(spec_path, catcol, valcol, title, subtitle="",
                groupcol=None, orientation="v", sort="none", xlabel="", ylabel="",
-               unit="", source="", corners="editorial", chrome=True, width=760, theme=None, notes=None,
-               grid=True, markers=True, highlights=None, refs=None):
+               unit="", source="", corners="editorial", chrome=True, width=None, theme=None, notes=None,
+               grid=True, markers=True, highlights=None, refs=None, grow=0):
     """Bars from a CSV: vertical or horizontal (orientation h), grouped by a column, sorted or not.
     The value axis's title sits above the plot, the key under the heading in the order the bars are
     drawn, and refs (dicts with at and text) draw dashed reference lines."""
@@ -354,8 +360,8 @@ def render_bar(spec_path, catcol, valcol, title, subtitle="",
     ticks = _value_ticks(vmin, vmax, unit)
     tick_txt = tick_labels(ticks, unit)
     span = (ticks[-1] - ticks[0]) or 1
-    W = width
-    head_bits, head_h = figure_heading(t, title, subtitle, x=36) if chrome else ([], 12)
+    W = width or 760
+    head_bits, head_h = figure_heading(t, title, subtitle, x=36, width=W) if chrome else ([], 12)
     groups = sorted({d.get("g", "") for d in rows if d.get("g")})
     colors = _assign_colors(groups, series_palette(t, highlights, reserve=True), highlights)
     horizontal = orientation == "h"
@@ -389,13 +395,14 @@ def render_bar(spec_path, catcol, valcol, title, subtitle="",
         ox = 36 + label_w + 12
         oy = top + (24 if ctitle else 0) + (20 if labelled else 8)
         row_h = (30 if n > 8 else 38) + 18 * (most - 1)
-        ph = max(80, n * row_h)
+        ph = max(80, n * row_h) + grow
+        ph = max(ph, 60, n * (row_h - 10)) if grow else ph
         pw = W - ox - 64
         H = oy + ph + (78 if vtitle else 46)
     else:
         oy = top + (26 if vtitle else 10)
         ox = 36 + max(_text_w(s, 10) for s in tick_txt) + 10
-        pw, ph = W - ox - 36, 320
+        pw, ph = W - ox - 36, max(160, 320 + grow)
         slot_w = pw / max(1, n)
         names = stacked([m[0]["cat"] for m in slot_members], slot_w, 10.5)
         drop = 13 + 13 * max(map(len, names)) if names else max(_text_w(m[0]["cat"], 10.5) for m in slot_members) * 0.65 + 24
@@ -424,7 +431,7 @@ def render_bar(spec_path, catcol, valcol, title, subtitle="",
         for i, members in enumerate(slot_members):
             cy = oy + (i + 0.5) * band
             gap = 3
-            bh = min(22, (band * 0.74 - gap * (len(members) - 1)) / len(members))
+            bh = min(22 if grow <= 0 else 34, (band * 0.74 - gap * (len(members) - 1)) / len(members))
             top0 = cy - (bh * len(members) + gap * (len(members) - 1)) / 2
             parts.append(f'<text x="{ox-12}" y="{cy+4:.1f}" font-size="12" font-family="{SANS}" fill="{t["ink"]}" text-anchor="end">{esc(members[0]["cat"])}</text>')
             for j, d in enumerate(members):
@@ -433,8 +440,8 @@ def render_bar(spec_path, catcol, valcol, title, subtitle="",
                 bx, bw = (x1, x0 - x1) if d["val"] < zero else (x0, x1 - x0)
                 cap = "left" if d["val"] < zero else "right"
                 hit = _hit(highlights, d["cat"], d.get("g"))
-                grow = 2 if hit else 0
-                shape = bar_path(bx, by - grow / 2, bw, bh + grow, rx, cap)
+                more = 2 if hit else 0
+                shape = bar_path(bx, by - more / 2, bw, bh + more, rx, cap)
                 if shape:
                     tip = (f'{d["g"]} · ' if d.get("g") else "") + f'{d["cat"]}: {_val(d["val"], unit)}'
                     parts.append(_bar_el(shape, color(d), hit, tip))
@@ -476,8 +483,8 @@ def render_bar(spec_path, catcol, valcol, title, subtitle="",
                 bh = max(0.0, min(bh, oy + ph - by))
                 cap = "bottom" if d["val"] < zero else "top"
                 hit = _hit(highlights, d["cat"], d.get("g"))
-                grow = 3 if hit else 0
-                shape = bar_path(bx - grow / 2, by, bw + grow, bh, rx, cap)
+                more = 3 if hit else 0
+                shape = bar_path(bx - more / 2, by, bw + more, bh, rx, cap)
                 if shape:
                     tip = (f'{d["g"]} · ' if d.get("g") else "") + f'{d["cat"]}: {_val(d["val"], unit)}'
                     parts.append(_bar_el(shape, color(d), hit, tip))
@@ -542,8 +549,8 @@ def _lttb(pts, n):
 
 def render_line(spec_path, xcol, ycol, title, subtitle="",
                 groupcol=None, xlabel="", xunit="", ylabel="", yunit="",
-                source="", corners="editorial", chrome=True, width=760, theme=None, notes=None,
-                grid=True, markers=True, highlights=None, refs=None):
+                source="", corners="editorial", chrome=True, width=None, theme=None, notes=None,
+                grid=True, markers=True, highlights=None, refs=None, grow=0):
     """Lines from a CSV, one per group, each named at its end. The y axis's title sits above the plot;
     a few numeric x values get a tick each; refs (dicts with at and text) draw dashed reference lines."""
     t = theme or THEME
@@ -560,8 +567,8 @@ def render_line(spec_path, xcol, ycol, title, subtitle="",
         ymax = ymin + 1
     yt = _value_ticks(ymin, ymax, yunit, spare=False)
     ytxt = tick_labels(yt, yunit)
-    W = width
-    head_bits, head_h = figure_heading(t, title, subtitle, x=36) if chrome else ([], 12)
+    W = width or 760
+    head_bits, head_h = figure_heading(t, title, subtitle, x=36, width=W) if chrome else ([], 12)
     multi = len(groups) > 1
     ends = {}
     if multi:
@@ -571,7 +578,7 @@ def render_line(spec_path, xcol, ycol, title, subtitle="",
     right = max([40] + [int(_text_w(v, 11, True)) + 24 for v in ends.values()])
     oy = head_h + 26
     ox = 36 + max(_text_w(s, 10) for s in ytxt) + 10
-    pw, ph = W - ox - right, 320
+    pw, ph = W - ox - right, max(160, 320 + grow)
     H = oy + ph + 80
     parts = [f'<svg xmlns="http://www.w3.org/2000/svg" role="img" viewBox="0 0 {W} {H:.0f}" width="{W}"><title>{esc(title)}</title>',
              f'<desc>{esc(subtitle or (xc + " vs " + yc))}</desc>',

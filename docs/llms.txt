@@ -35,7 +35,7 @@ It prints one JSON line.
 | `apply` | A JSON patch into a spec, then draw again at the same `-o` path |
 | `export` | `png`, `pdf`, `svg`, `drawio` or `excalidraw`, from the `.graph.json` beside the figure |
 
-`--view iso` draws a flow, an arch or a Mermaid flowchart as 3D blocks. `--theme`, `--accent COLOR` and `--palette` color any figure.
+`--view iso` draws a flow, an arch or a Mermaid flowchart as 3D blocks. `--theme`, `--accent COLOR` and `--palette` color any figure. `--font` and `--fit slide|page|column` work on any too; a chart also takes `--fit 900x500` and `--text-scale 1.3`.
 
 Titles state the finding. Blue is HTTP. Dashed is async. Coral marks at most two focal items.
 

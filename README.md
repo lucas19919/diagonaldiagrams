@@ -67,6 +67,7 @@ Claude Desktop can also open the `.mcpb` file from the [latest release](https://
 - `describe <type>` prints the spec shape for any figure type.
 - `--view iso` draws any flow, architecture or Mermaid flowchart as 3D blocks.
 - `--theme` (editorial, ink, print, blueprint, sand, violet), `--accent "#7c3aed"` and `--palette` color any figure. `--style` takes a whole stylesheet for diagrams.
+- `--font` sets the font, `--fit slide|page|column` the size. Charts also take exact pixels (`--fit 900x500`) and `--text-scale 1.3`.
 - `--fit column` sizes a figure for a README or docs page. `slide` is the default, and `page` is for print.
 - `story` turns one figure into several views in one page, and `--gif` films it when ffmpeg is installed.
 - `apply` edits a spec with a JSON patch, and `export` writes PNG, PDF, draw.io or Excalidraw files.

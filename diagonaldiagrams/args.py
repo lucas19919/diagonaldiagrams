@@ -27,20 +27,23 @@ _CORNERS = {"--corners": (CORNERS, None, "the boxes' corners (editorial)")}
 _STYLE = {"--style": (["FILE"], None, "a JSON stylesheet, tokens and rules; repeat it, later files win (describe style)")}
 _CHECK = {"--no-audit": (True, False, "keep the figure as it is, without the check after drawing"),
           "--outline": (True, False, "add ids and positions to the answer")}
+_FONT = {"--font": ("FONT", None, "a font family, or a .ttf, .otf, .ttc or .woff file to measure with"),
+         "--embed-fonts": (True, False, "put the font files inside the figure")}
 _DRAWING = {
     **_OUT, "-s --string --spec-text": ("TEXT", None, "the spec itself instead of a file"),
     "--fit": (_FITS, None, "where it goes: slide (long flows wrap), page, or column (about 640 px, no wrap)"),
     "--caption": ("TEXT", None, "a line under the figure"), "--figure": ("LABEL", None, 'a label above the title, as "Fig. 3"'),
     **_THEME, **_CORNERS, **_STYLE,
-    "--font": ("FONT", None, "a font family, or a .ttf, .otf, .ttc or .woff file to measure with"),
-    "--embed-fonts": (True, False, "put the font files inside the figure"), **_CHECK}
+    **_FONT, **_CHECK}
 _VIEW = {"--view": (("flat", "iso"), None, "iso: the same diagram as 3D blocks on a floor")}
 _DATA = {
     **_OUT, "--title": ("TEXT", "", "the title"), "--subtitle": ("TEXT", "", "a line under the title"),
     "--source": ("TEXT", "", "where the data is from, under the figure"),
     "--highlight": (["VALUE"], None, "a category, x value, group or place to draw in the accent; repeat it"),
     "--no-grid": (False, True, "no gridlines"), "--no-markers": (False, True, "no dots, or no labels on bars"),
-    "--grid": (True, True, "gridlines (on)"), "--markers": (True, True, "dots, or labels on bars (on)"), **_THEME, **_CHECK}
+    "--grid": (True, True, "gridlines (on)"), "--markers": (True, True, "dots, or labels on bars (on)"),
+    "--fit": ("SIZE", None, "slide (960x540), page or column (640 wide), or pixels: 900 or 900x500"),
+    "--text-scale": ("N", None, "the text's size: 1.3 is 30% larger"), **_FONT, **_THEME, **_CHECK}
 _NOTES = {"--note": (["TEXT"], None, "a callout; give each one its --note-at"),
           "--note-at": (["PLACE"], None, "where a --note points: a category, an x value, or x,y in a scatter")}
 _REF = {"--ref": (["VALUE[=LABEL]"], None, "a dashed reference line; repeat it")}

@@ -54,6 +54,9 @@ def _raster_svg(svg, dest, kind, width_hint, scale=2):
     m = re.search(r'viewBox="0 0 ([\d.]+) ([\d.]+)"', svg)
     w = max(1, int(round(float(m.group(1))))) if m else int(width_hint)
     h = max(1, int(round(float(m.group(2))))) if m else int(width_hint * 0.75)
+    shown = re.match(r'<svg[^>]* width="(\d+)"', svg)
+    if m and shown:  # a chart with --text-scale is shown larger than its canvas
+        w, h = int(shown.group(1)), max(1, round(h * int(shown.group(1)) / w))
     try:
         import cairosvg
         kw = {"write_to": dest, "output_width": width_hint} if kind == "png" else {"write_to": dest}
@@ -282,9 +285,7 @@ def _redrawn(r, layout, theme, flat=False):
     flat: leave out the isometric view, for the editors, whose boxes are flat."""
     cmd = r.get("cmd")
     if cmd in DATA:
-        if cmd == "scatter":
-            return draw_data(r, theme, **LAYOUTS[layout or "figure"])[0], {}
-        return draw_data(r, theme)[0], {}
+        return draw_data(r, theme, **(LAYOUTS[layout] if layout and cmd == "scatter" else {}))[0], {}
     if cmd not in (*_SPEC_KEYS, "iso"):
         raise SpecError(f"the receipt names no command this version draws ('{cmd}')", "draw the figure again")
     if r.get("scene"):  # the scene that was drawn

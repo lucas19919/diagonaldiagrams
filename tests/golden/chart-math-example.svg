@@ -35,7 +35,6 @@
 <text x="486.0" y="264.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="middle">2</text>
 <text x="576.0" y="264.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="middle">4</text>
 <text x="666.0" y="264.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="middle">6</text>
-<text x="390.0" y="433.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">-4</text>
 <text x="390.0" y="388.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">-3</text>
 <text x="390.0" y="343.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">-2</text>
 <text x="390.0" y="298.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">-1</text>
@@ -43,7 +42,6 @@
 <text x="390.0" y="208.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">1</text>
 <text x="390.0" y="163.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">2</text>
 <text x="390.0" y="118.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">3</text>
-<text x="390.0" y="73.0" font-size="10" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">4</text>
 <text x="724.0" y="244.0" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75" text-anchor="end">x</text>
 <text x="404.0" y="84.0" font-size="11" font-family="system-ui, 'Segoe UI', sans-serif" fill="#4f5d75">y</text>
 <g clip-path="url(#plotclip)">

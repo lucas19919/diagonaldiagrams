@@ -12,8 +12,9 @@ _FLAGS = ("x", "y", "group", "size", "label", "parent", "val", "a", "b", "lo", "
 
 def render_chart(kind, path, title="", subtitle="", source="", theme=None, x=None, y=None, group=None,
                  size=None, label=None, parent=None, val=None, a=None, b=None, lo=None, hi=None,
-                 grid=True, markers=True, highlights=None, unbounded=False, warn=None):
-    """Draw one chart: (svg, width, height, count). warn, a list, gets what was left out or cut."""
+                 grid=True, markers=True, highlights=None, unbounded=False, warn=None, width=None, grow=0):
+    """Draw one chart: (svg, width, height, count). warn, a list, gets what was left out or cut. width and grow
+    size it (figures.sized)."""
     kind = str(kind or "").strip().lower()
     if kind not in KINDS:
         raise SpecError(*removed(kind))
@@ -24,7 +25,7 @@ def render_chart(kind, path, title="", subtitle="", source="", theme=None, x=Non
     opt = {"kind": kind, "spec": spec, "rows": rows, "cols": cols, "dated": set(), "warn": [] if warn is None else warn,
            "title": title or str(said.get("title") or kind), "sub": subtitle or str(said.get("sub") or said.get("subtitle") or ""),
            "source": source, "t": theme or THEME, "grid": grid, "markers": markers, "highlights": highlights or [],
-           "unbounded": unbounded, **dict(zip(_FLAGS, (x, y, group, size, label, parent, val, a, b, lo, hi)))}
+           "unbounded": unbounded, "width": width, "grow": grow, **dict(zip(_FLAGS, (x, y, group, size, label, parent, val, a, b, lo, hi)))}
     return (_c_math if kind == "math" else getattr(kinds, "_c_" + kind, None) or getattr(more, "_c_" + kind))(opt)
 
 
