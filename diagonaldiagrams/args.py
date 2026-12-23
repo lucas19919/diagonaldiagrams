@@ -32,6 +32,7 @@ _DRAWING = {
     **_THEME, **_CORNERS, **_STYLE,
     "--font": ("FONT", None, "a font family, or a .ttf, .otf, .ttc or .woff file to measure with"),
     "--embed-fonts": (True, False, "put the font files inside the figure"), **_CHECK}
+_VIEW = {"--view": (("flat", "iso"), None, "iso: the same diagram as 3D blocks on a floor")}
 _DATA = {
     **_OUT, "--title": ("TEXT", "", "the title"), "--subtitle": ("TEXT", "", "a line under the title"),
     "--source": ("TEXT", "", "where the data is from, under the figure"),
@@ -59,9 +60,9 @@ _ROLES = _columns("x", "y", "group", "size", "label", "parent", "val", "a", "b",
 
 # {command: (what it takes, "?" for one that can be left out, its options, what it does)}
 COMMANDS = {
-    "mermaid": (["spec?"], _DRAWING, "draw Mermaid: flowchart, sequenceDiagram or erDiagram"),
-    "flow": (["spec?"], {**_DRAWING, "--auto": (True, False, "ignore the ranks in the spec")}, "draw steps and decisions from JSON"),
-    "arch": (["spec?"], _DRAWING, "draw services in layers"),
+    "mermaid": (["spec?"], {**_DRAWING, **_VIEW}, "draw Mermaid: flowchart, sequenceDiagram or erDiagram"),
+    "flow": (["spec?"], {**_DRAWING, **_VIEW, "--auto": (True, False, "ignore the ranks in the spec")}, "draw steps and decisions from JSON"),
+    "arch": (["spec?"], {**_DRAWING, **_VIEW}, "draw services in layers"),
     "seq": (["spec?"], _DRAWING, "draw messages between actors"),
     "schema": (["spec?"], _DRAWING, "draw tables and their relations"),
     "iso": (["spec?"], _DRAWING, "draw a 3D stack of layers"),

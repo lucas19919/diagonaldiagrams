@@ -611,6 +611,9 @@ def _mermaid_spec(text):
         spec, errors, warnings = _mm_er([(ln, " ".join(words)), *lines], title)
     else:
         spec, errors, warnings = (_mm_seq if kind == "seq" else _mm_er)(lines, title)
+    view = front.get("view", "").lower()  # view: iso, as a JSON spec's view
+    if view:
+        spec["view"] = view
     fit = front.get("fit", "").lower()  # where the figure goes, as a JSON spec's size.fit; Mermaid passes over it
     if fit in _FITS:
         spec["size"] = {"fit": fit}

@@ -160,6 +160,10 @@ def to_v1(scene):
         if kind not in ("flow", "arch"):
             warn.append(_not_drawn(f"the direction (a {kind} has its own)", "direction"))
         spec["direction"] = scene.direction
+    if scene.view is not None:
+        if kind not in ("flow", "arch"):
+            warn.append(_not_drawn(f"the view (a {kind} is flat)", "view"))
+        spec["view"] = scene.view
     if scene.legend != "auto":
         warn.append(_not_drawn("the legend setting", "legend"))
         spec["legend"] = scene.legend

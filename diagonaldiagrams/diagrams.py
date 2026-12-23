@@ -166,39 +166,11 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
             flat_room[(e["from"], e["to"])] = (64 if back else 24) if across else label_w[eids[i]] + 24
     if across and kind != "schema":
         _side_room(nodes, [e for e in edges if not e.get("hidden")], options.get("trunk"))
-    lnodes = []
-    for n in nodes:
-        d = {"id": n["id"], "w": n["_w"], "h": n["_h"], "shape": n["shape"]}
-        for k in ("rank", "lane", "order"):
-            if isinstance(n.get(k), (int, float)) and not isinstance(n.get(k), bool):
-                d[k] = n[k]
-        lnodes.append(d)
-    # constraints from edits (scene/patch.py): same-rank shares a layer; order is kept within one,
-    # for the nodes that carry no order or lane of their own
-    cons = [c for c in spec.get("constraints") or [] if isinstance(c, dict)]
-    same = [[i for i in c["same-rank"] if i in ids] for c in cons if isinstance(c.get("same-rank"), list)]
-    by = {d["id"]: d for d in lnodes}
-    for c in cons:
-        if isinstance(c.get("order"), list):
-            for k, i in enumerate(i for i in c["order"] if i in by):
-                if "order" not in by[i] and "lane" not in by[i]:
-                    by[i]["order"] = k
-    ledges = []
-    for i, e in enumerate(edges):
-        if e.get("from") in ids and e.get("to") in ids:
-            le = {"id": eids[i], "from": e.get("from"), "to": e.get("to")}
-            for key, at in zip(("from_at", "to_at"), (pins or {}).get(i, (None, None))):
-                if at is not None:
-                    le[key] = at
-            if e.get("hidden"):
-                le["hidden"] = True
-            if e.get("arrow", "end") != "end":
-                le["apart"] = True
-            ledges.append(le)
+    lnodes, ledges, same = _layout_input(spec, nodes, edges, eids, pins)
     frames_in = [{"id": g["id"], "members": g["members"], "parent": g["parent"]} for g in groups]
     aspect, most = _fit(spec)
     lay = dict(options, flat_room=flat_room, aspect=aspect, labels=label_w, margin=MARGIN,
-               same_rank=[s for s in same if len(s) > 1])
+               same_rank=same)
     if across and kind != "schema":  # a schema's columns stand evenly apart, as far as its widest label needs
         lay["fold"] = True
         lay["gap_room"] = {i: w + 36 for i, w in label_w.items()}
@@ -313,6 +285,41 @@ def _layered(spec, kind, nodes, t, sty, corners, options, min_w, label, edges=No
     if info is not None:  # the drawing itself: the verdict's audit and outline read it in memory (cli._finish)
         info["drawing"] = dr
     return dr, W, H, extra
+
+
+def _layout_input(spec, nodes, edges, eids, pins=None):
+    """What the layout reads of a spec: (its nodes, its edges, the lists of nodes that share a layer).
+    pins: as _layered takes them."""
+    lnodes = []
+    for n in nodes:
+        d = {"id": n["id"], "w": n["_w"], "h": n["_h"], "shape": n["shape"]}
+        for k in ("rank", "lane", "order"):
+            if isinstance(n.get(k), (int, float)) and not isinstance(n.get(k), bool):
+                d[k] = n[k]
+        lnodes.append(d)
+    by = {d["id"]: d for d in lnodes}
+    # constraints from edits (scene/patch.py): same-rank shares a layer; order is kept within one,
+    # for the nodes that carry no order or lane of their own
+    cons = [c for c in spec.get("constraints") or [] if isinstance(c, dict)]
+    same = [[i for i in c["same-rank"] if i in by] for c in cons if isinstance(c.get("same-rank"), list)]
+    for c in cons:
+        if isinstance(c.get("order"), list):
+            for k, i in enumerate(i for i in c["order"] if i in by):
+                if "order" not in by[i] and "lane" not in by[i]:
+                    by[i]["order"] = k
+    ledges = []
+    for i, e in enumerate(edges):
+        if e.get("from") in by and e.get("to") in by:
+            le = {"id": eids[i], "from": e.get("from"), "to": e.get("to")}
+            for key, at in zip(("from_at", "to_at"), (pins or {}).get(i, (None, None))):
+                if at is not None:
+                    le[key] = at
+            if e.get("hidden"):
+                le["hidden"] = True
+            if e.get("arrow", "end") != "end":
+                le["apart"] = True
+            ledges.append(le)
+    return lnodes, ledges, [s for s in same if len(s) > 1]
 
 
 def _ground(box, paper, frames, sty):

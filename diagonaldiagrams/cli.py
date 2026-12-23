@@ -213,7 +213,7 @@ def _diagram(a):
     kind = a.cmd
     warnings = _checked(*_validate_target(a.spec, "iso" if kind == "iso" else "spec", kind=None if kind == "iso" else kind))
     spec = with_flags(load_spec(a.spec, kind), vars(a))
-    if kind == "iso" and a.corners not in (None, "editorial"):
+    if (kind == "iso" or spec.get("view") == "iso") and a.corners not in (None, "editorial"):
         warnings.append({"msg": "--corners does nothing in iso: its blocks are square", "fix": "leave it out"})
     try:
         cfg, theme = _settings(a, a.spec)
@@ -223,7 +223,10 @@ def _diagram(a):
     except SpecError as e:
         _refuse(e.msg, e.fix)
     _brand_check(cfg, a, spec, theme, sheets)
-    old, at, old_layers = _previous(a) if kind != "iso" else (None, None, None)
+    iso = kind == "iso" or spec.get("view") == "iso"
+    if spec.get("view") == "iso" and kind not in ("flow", "arch"):
+        _refuse(f"a {kind} has no iso view", "--view iso draws a flow, an arch or a Mermaid flowchart; iso draws layers")
+    old, at, old_layers = _previous(a) if not iso else (None, None, None)
     info = {}  # the layout's layers, for the verdict and the page (diff reads them back)
     auto = getattr(a, "auto", False)
     svg, _, _ = draw_diagram(kind, spec, theme, a.corners, sheets, auto, a.embed_fonts, at, info)
@@ -242,8 +245,7 @@ def _diagram(a):
     drawn = {"cmd": kind, "spec": a.spec, **({} if kind == "iso" else {"corners": a.corners}), "theme": theme.get("_name")}
     if kind != "iso":
         drawn["auto"] = auto
-    if a.fit:
-        drawn["fit"] = a.fit
+    drawn.update({k: v for k, v in (("fit", a.fit), ("view", getattr(a, "view", None))) if v})
     save_receipt(a.o, _receipt(a, theme, drawn, _drawn_scene(spec, kind), sheets))
     return _report(a, path, warnings, changed=changed, info=info)
 

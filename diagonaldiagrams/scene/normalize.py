@@ -22,7 +22,7 @@ ALIASES = {
 # what each field holds: str, id (a string or a number), bool, int, num, dict, list, classes, any
 TYPES = {
     "scene": {"version": "int", "title": "str", "subtitle": "str", "source": "str", "caption": "str", "preset": "str",
-              "use": "list", "size": "dict", "style": "any", "defs": "dict", "data": "dict", "layout": "any", "direction": "str",
+              "use": "list", "size": "dict", "style": "any", "defs": "dict", "data": "dict", "layout": "any", "direction": "str", "view": "str",
               "space": "dict", "nodes": "list", "edges": "list", "groups": "list", "constraints": "list",
               "annotations": "list", "legend": "any", "budget": "bool"},
     "node": {"id": "id", "name": "str", "sub": "str", "tag": "str", "icon": "str", "shape": "str", "class": "classes",
@@ -36,7 +36,7 @@ TYPES = {
 }
 ATTR = {v: k for k, v in KEYS.items()}  # JSON key -> attribute
 CONSTRAINTS = {"same-rank", "order", "above", "align", "pin", "together"}
-CHOICES = {"direction": ("TB", "LR", "BT", "RL"), "arrow": ("end", "none", "both")}  # fields with a fixed set of values
+CHOICES = {"direction": ("TB", "LR", "BT", "RL"), "view": ("flat", "iso"), "arrow": ("end", "none", "both")}  # fields with a fixed set of values
 ANNOTATIONS = {"note", "callout", "highlight", "bracket", "band", "rule"}
 
 

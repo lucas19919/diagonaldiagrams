@@ -9,6 +9,7 @@ render_arch = lazy("diagonaldiagrams.diagrams", "render_arch")
 render_seq = lazy("diagonaldiagrams.diagrams", "render_seq")
 render_schema = lazy("diagonaldiagrams.diagrams", "render_schema")
 render_iso = lazy("diagonaldiagrams.iso", "render")
+render_blocks = lazy("diagonaldiagrams.blocks", "render")
 render_bar = lazy("diagonaldiagrams.plots", "render_bar")
 render_line = lazy("diagonaldiagrams.plots", "render_line")
 render_scatter = lazy("diagonaldiagrams.plots", "render_scatter")
@@ -61,9 +62,9 @@ def draw_data(r, theme, **page):
 
 
 def with_flags(spec, r):
-    """The spec with what the command line said over it: --caption, --figure and --fit. r holds them,
+    """The spec with what the command line said over it: --caption, --figure, --view and --fit. r holds them,
     as the receipt does."""
-    spec.update({k: r[k] for k in ("caption", "figure") if r.get(k)})
+    spec.update({k: r[k] for k in ("caption", "figure", "view") if r.get(k)})
     if r.get("fit"):
         spec["size"] = dict(spec["size"] if isinstance(spec.get("size"), dict) else {}, fit=r["fit"])
     return spec
@@ -72,6 +73,8 @@ def with_flags(spec, r):
 def draw_diagram(kind, spec, theme, corners="editorial", sheets=(), auto=False, embed=False, prev=None, info=None):
     """A diagram as (its SVG, width, height). auto, prev and info are as in diagrams.render_flow; a kind that has no use for one
     is not given it."""
+    if kind in ("flow", "arch") and spec.get("view") == "iso":
+        return render_blocks(spec, kind, theme, sheets, embed, info=info, auto=auto)
     if kind == "flow":
         return render_flow(spec, corners, auto, theme, sheets, embed, prev=prev, info=info)
     if kind == "arch":

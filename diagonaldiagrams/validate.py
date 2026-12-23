@@ -156,6 +156,9 @@ def _validate_spec_dict(spec, errors, warnings, kind=None):
         if spec.get("direction") is not None and str(spec["direction"]).upper() not in directions:
             _vissue(errors, warnings, "E", f"direction is {json.dumps(spec['direction'])[:40]}, not one of {', '.join(directions)}",
                     "TB runs top to bottom, LR left to right")
+        if spec.get("view") not in (None, *CHOICES["view"]):
+            _vissue(errors, warnings, "E", f"view is {json.dumps(spec['view'])[:40]}, not one of {', '.join(CHOICES['view'])}",
+                    "iso draws the same diagram as blocks on a floor")
         for i, e in enumerate(edges):
             if e.get("arrow", "end") not in arrows:
                 _vissue(errors, warnings, "E", f"edges[{i}] arrow is {json.dumps(e['arrow'])[:40]}, not one of {', '.join(arrows)}",

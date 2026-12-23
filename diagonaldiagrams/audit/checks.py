@@ -529,7 +529,7 @@ def depth(v, issues):
     faces = v.faces
     if not faces:
         return
-    from ..geom import in_convex, length_in_convex
+    from ..geom import depth_in_convex, in_convex, length_in_convex
     at = {id(it): k for k, it in enumerate(v.items)}
     last, tops = {}, {}  # solid -> where its last face is painted; solid -> its box, from its top face
     for f in faces:
@@ -537,13 +537,16 @@ def depth(v, issues):
         if f.box3:
             tops[f.solid] = f.box3
     top_face = {f.solid: f for f in faces if f.box3}
+    ground = _holders(tops)
+    walls = [f for f in faces if f.solid in tops and f.solid not in ground]
     for ar in v.arrows:
         if ar.solid:
             last[ar.solid] = at[id(ar)]
     for t in v.texts:
         mine = last.get(t.on, at[id(t)]) if t.on else at[id(t)]
         c = center(t.box)
-        cover = next((f for f in faces if f.solid != t.on and at[id(f)] > mine and in_convex(c, f.pts)), None)
+        cover = next((f for f in faces if f.box[0] <= c[0] <= f.box[2] and f.box[1] <= c[1] <= f.box[3] and f.solid != t.on
+                      and at[id(f)] > mine and in_convex(c, f.pts)), None)
         if cover is not None:
             issues.append({"code": "hidden", "msg": f"'{t.text[:24]}' is hidden behind '{cover.solid}'",
                            "fix": ("stand the linked items in one column (col), so the link and its label drop straight down"
@@ -552,24 +555,35 @@ def depth(v, issues):
                            "at": c})
             continue
         top = top_face.get(t.on)
+        if t.on is None:  # a label or a plate's name: it stands beside the blocks, not on one
+            x0, y0, x1, y1 = t.box
+            under = next((f for f in walls if x0 < f.box[2] and x1 > f.box[0] and y0 < f.box[3] and y1 > f.box[1]
+                          and depth_in_convex([(x0, y0), (x1, y0), (x1, y1), (x0, y1)], f.pts) > 2), None)
+            if under is not None:
+                issues.append({"code": "overlap", "msg": f"'{t.text[:24]}' lies over '{under.solid}'",
+                               "fix": "a shorter label, or fewer boxes", "at": c})
         if top is not None:
             x0, y0, x1, y1 = t.box
             if not all(in_convex(p, top.pts, tol=1) for p in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))):
                 issues.append({"code": "spill", "msg": f"label '{t.text[:30]}' runs off the top of '{t.on}'",
                                "fix": "2-4 words for a name; put detail in sub", "at": c})
-    ground = _holders(tops)
     for ar in v.arrows:
         segs = [(ar.pts[k], ar.pts[k + 1]) for k in range(len(ar.pts) - 1)
                 if ar.pts[k] is not None and ar.pts[k + 1] is not None]
         if not segs:
             continue
         mine = at[id(ar)]
-        touch = {f.solid for f in faces if any(in_convex(e, f.pts, tol=3) for e in ar.ends)}
+        xs, ys = [p[0] for s in segs for p in s], [p[1] for s in segs for p in s]
+        x0, y0, x1, y1 = min(xs) - 3, min(ys) - 3, max(xs) + 3, max(ys) + 3
+        near = [f for f in faces if f.box[0] < x1 and f.box[2] > x0 and f.box[1] < y1 and f.box[3] > y0]
+        touch = {f.solid for f in near if any(in_convex(e, f.pts, tol=3) for e in ar.ends)}
         behind, over = {}, {}
-        for f in faces:
+        for f in near:
             if f.solid == ar.solid:
                 continue
-            run = sum(length_in_convex(p, q, f.pts) for p, q in segs)
+            a0, b0, a1, b1 = f.box
+            run = sum(length_in_convex(p, q, f.pts) for p, q in segs if min(p[0], q[0]) < a1 and max(p[0], q[0]) > a0
+                      and min(p[1], q[1]) < b1 and max(p[1], q[1]) > b0)
             if run <= 0:
                 continue
             if at[id(f)] > mine:

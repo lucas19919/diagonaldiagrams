@@ -72,9 +72,9 @@ def read_figure(svg):
                 xs, ys = v[0::2], v[1::2]
                 if xs:
                     fig["nodes"][nid] = {"id": nid, "label": label, "x": min(xs), "y": min(ys), "w": max(xs) - min(xs),
-                                         "h": max(ys) - min(ys), "shape": "diamond", "stroke": get("stroke"),
+                                         "h": max(ys) - min(ys), "shape": get("data-shape") or "diamond", "stroke": get("stroke"),
                                          "cx": _num(get("data-cx"), None), "cy": _num(get("data-cy"), None)}
-        if tag == "polygon" and get("data-box3") is not None and get("data-label") is not None:  # an iso solid's top
+        if tag == "polygon" and get("data-box3") is not None and get("data-label") is not None and get("data-node") is None:  # a stack's
             box = [_num(v) for v in get("data-box3").split()]
             v = [float(p) for p in re.findall(r"-?\d*\.?\d+", get("points") or "")]
             xs, ys = v[0::2] or [0.0], v[1::2] or [0.0]
@@ -87,9 +87,14 @@ def read_figure(svg):
                                  "dashed": get("stroke-dasharray") is not None, "stroke": get("stroke"),
                                  "arrow": "both" if get("marker-start") else "end" if get("marker-end") else "none",
                                  "points": _path_points(get("d"))})
-        if tag == "rect" and get("data-group") is not None:
+        if get("data-group") is not None:
+            x, y, w, h = (_num(get(k)) for k in ("x", "y", "width", "height"))
+            if tag == "polygon":  # a plate
+                v = [float(p) for p in re.findall(r"-?\d*\.?\d+", get("points") or "")]
+                x, y = min(v[0::2]), min(v[1::2])
+                w, h = max(v[0::2]) - x, max(v[1::2]) - y
             fig["frames"].append({"id": get("data-group"), "label": get("data-name") or "", "parent": get("data-parent"),
-                                  "x": _num(get("x")), "y": _num(get("y")), "w": _num(get("width")), "h": _num(get("height")),
+                                  "x": x, "y": y, "w": w, "h": h,
                                   "members": [m for m in (get("data-members") or "").split(",") if m]})
     # figures drawn before edges carried data-id: the ids the renderer would have written
     for key in ("edges", "messages"):

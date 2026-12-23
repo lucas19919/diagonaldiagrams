@@ -56,7 +56,7 @@ BORDER_STYLES = ("solid", "dashed", "dotted", "double", "none")
 SIDES = ("top", "right", "bottom", "left")
 
 # every property a stylesheet may set, and what kind of value it takes
-_BOX = {"shape": "word", "width": "length", "min-width": "length", "max-width": "length",
+_BOX = {"shape": "word", "height": "length", "width": "length", "min-width": "length", "max-width": "length",
         "fill": "paint", "background": "paint", "stroke": "paint", "stroke-width": "length",
         "border": "border", "border-top": "border", "border-right": "border", "border-bottom": "border",
         "border-left": "border", "border-top-left": "border", "border-top-right": "border",

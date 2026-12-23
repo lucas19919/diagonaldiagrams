@@ -100,6 +100,7 @@ class Scene(_record("Scene", (
         ("style", None),  # a stylesheet path, an inline stylesheet, or a list of both
         ("defs", dict), ("data", dict), ("layout", None),
         ("direction", None),  # the way a flow or arch runs: TB (None), LR, BT or RL
+        ("view", None),  # flat (None), or iso: blocks on a floor (flow and arch)
         ("space", None), ("nodes", list), ("edges", list),
         ("groups", list), ("constraints", list), ("annotations", list), ("legend", "auto"), ("budget", True),
         ("extra", dict)))):
@@ -113,7 +114,7 @@ class Scene(_record("Scene", (
             if getattr(self, key):
                 out[key] = [x.to_dict() for x in getattr(self, key)]
         order = ["version", "title", "subtitle", "source", "caption", "preset", "use", "size", "style", "defs",
-                 "data", "layout", "direction", "space", "nodes", "edges", "groups", "constraints", "annotations", "legend", "budget"]
+                 "data", "layout", "direction", "view", "space", "nodes", "edges", "groups", "constraints", "annotations", "legend", "budget"]
         return {k: out[k] for k in sorted(out, key=lambda k: order.index(k) if k in order else len(order))}
 
     def node(self, nid):
